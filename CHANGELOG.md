@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.0](https://github.com/nyurik/bindgen_helpers/compare/v0.6.2...v0.7.0) - 2026-12-04
 
+### Breaking changes
+
+See [Upgrading from 0.6](README.md#upgrading-from-06) for before-and-after examples.
+
+- **Only `rename_enum` chooses an enum's style.** 0.6 made every enum that any rule renamed (`rename_item`,
+  `rename_many`) a Rust `enum`, which is undefined behavior when C returns a value the header does not list. Such an
+  enum now keeps the builder's default style. To keep a Rust enum, rename it with `rename_enum` (its `style` defaults
+  to `rust`), or call `rustified_enum` on the bindgen builder.
+- **Direct `Renamer` users** call `renamer.apply_enum_styles(builder)` instead of
+  `.rustified_enum(renamer.get_regex_str())`, and pass the generated code through `renamer.finish(code)`, which
+  appends the `#define` enums and the generated names. `BindingsBuilder` does both.
+- **Anonymous types of renamed parents get Rust names**: `request_t__bindgen_ty_1` is `RequestAnon1` when
+  `request_t` is renamed `Request`. `set_anonymous_name(None)`, or `anonymous_name = ""` in a config file, keeps
+  bindgen's names. `Renamer::default()` now equals `Renamer::new(false)`, which names them.
+- **`rename_enum` takes a C name, not a regex**: the macro and the config file now escape it. 0.6 put it into the
+  value-renaming regex as is, so a name with regex characters also renamed the values of other enums.
+- **`rename_enum!` calls a `rename_enum` method** on the target, instead of `rename_item` and `rename_enum_val`.
+  `Renamer` and `BindingsBuilder` have it; a custom type passed to the macro needs one.
+
 ### Added
 
 - [**breaking**] enum styles, generated names and anonymous type names ([#56](https://github.com/nyurik/bindgen_helpers/pull/56))

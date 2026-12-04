@@ -242,14 +242,58 @@ file), or keep bindgen's names with `None` (`anonymous_name = ""`). An exact `re
 
 ### Upgrading from 0.6
 
-* `BindingsBuilder` no longer makes every renamed enum a Rust `enum`: only those renamed with `rename_enum`, whose
-  `style` defaults to `rust`. An enum renamed only by `rename_item` or `rename_many` now keeps bindgen's default
-  style. To keep a Rust enum, rename it with `rename_enum`, or call `rustified_enum` on the builder.
-* A plain `Renamer` user calls `renamer.apply_enum_styles(builder)` instead of `.rustified_enum(renamer.get_regex_str())`,
-  and passes the generated code through `renamer.finish(code)`, which appends the `#define` enums
-  (`render_define_enums()`) and the names of `names` enums.
-* `rename_enum` in a config file now escapes `c`: it is a C name, not a regex.
-* Anonymous types of renamed parents get new names (see above). `set_anonymous_name(None)` keeps the old ones.
+**Only `rename_enum` chooses an enum's style.** 0.6 made every enum that any rule renamed a Rust `enum`, also those
+renamed by `rename_item` or `rename_many`. A Rust `enum` holding a value its header does not list is undefined
+behavior, so 0.7 leaves those enums in the builder's default style (bindgen's constants, unless you configure
+another):
+
+```c
+enum foo_status { FOO_STATUS_OK, FOO_STATUS_ERR };
+```
+
+```rust,ignore
+helpers.rename_many(Regex::new("foo_.*").unwrap(), IdentRenamer {
+    remove: Some(vec![Regex::new("^foo_").unwrap()]),
+    case: Some(Case::Pascal),
+    ..IdentRenamer::default()
+});
+// 0.6: pub enum Status { FOO_STATUS_OK = 0, FOO_STATUS_ERR = 1 }
+// 0.7: pub const Status_FOO_STATUS_OK: Status = 0; pub type Status = c_uint; ...
+```
+
+To keep the 0.6 output, ask bindgen for a Rust enum, or rename the enum with `rename_enum`, whose `style` defaults
+to `rust`. For values that come back from C, `style: newtype` is the safe choice.
+
+```rust,ignore
+// The same rename_many, with the 0.6 output
+Builder::default().header("foo.h").rustified_enum("foo_.*")
+// Or a rule per enum: `Status::Ok`, `Status::Err`
+rename_enum!(helpers, "foo_status" => "Status", remove: "^FOO_STATUS_");
+```
+
+**Using a `Renamer` without `BindingsBuilder`.** Let the renamer set the enum styles, and pass the generated code
+through `finish`, which appends the `#define` enums (what `render_define_enums()` returned) and the names of
+`names` enums:
+
+```rust,ignore
+// 0.6
+let bindings = builder.rustified_enum(renamer.get_regex_str()).parse_callbacks(Box::new(renamer.clone())).generate()?;
+let code = bindings.to_string() + &renamer.render_define_enums();
+// 0.7
+let bindings = renamer.apply_enum_styles(builder).parse_callbacks(Box::new(renamer.clone())).generate()?;
+let code = renamer.finish(bindings.to_string())?;
+```
+
+**Anonymous types get Rust names.** When `request_t` is renamed `Request`, its anonymous union is `RequestAnon1`,
+not `request_t__bindgen_ty_1` (see [Anonymous types](#anonymous-types)). To keep bindgen's names, call
+`helpers.set_anonymous_name(None)`, or set `anonymous_name = ""` in a config file. `Renamer::default()` now equals
+`Renamer::new(false)`, which names them too.
+
+**`rename_enum` takes a C name, not a regex.** The macro and the config file now escape it. 0.6 put it into the
+value-renaming regex as is, so a name with regex characters, such as `.`, also renamed the values of other enums.
+
+**`rename_enum!` calls a `rename_enum` method** on its target, where 0.6 called `rename_item` and `rename_enum_val`.
+`Renamer` and `BindingsBuilder` have it; a type of your own passed to the macro needs one too.
 
 ## Features
 
