@@ -93,7 +93,6 @@ impl IdentRenamer {
 ///     "my_enum" => "MyEnum", // rename the enum itself
 ///     remove: "^I_SAID_",    // optionally any number of "remove" regexes
 ///     remove: "_ENUM$",
-///     case: Pascal,          // optionally set case convert, defaults to "PascalCase"
 ///     "MV_IT" => "Value1",   // rename a specific value after pattern removal
 ///     "MV_IT2" => "Value2",  // more specific value renames
 /// );

@@ -62,7 +62,6 @@ enum my_enum {
     "my_enum" => "MyEnum", // rename the enum itself
     remove: "^I_SAID_",    // optionally any number of "remove" regexes
     remove: "_ENUM$",
-    case: Pascal,          // optionally set case convert, defaults to "PascalCase"
     "MV_IT" => "Value1",   // rename a specific value after pattern removal
     "MV_IT2" => "Value2",  // more specific value renames
   );
@@ -80,7 +79,6 @@ enum my_enum {
     sort: Value,           // optionally sort by Name, Value, or ValueDesc
     derive: [Debug, Copy, Clone, PartialEq, Eq],  // optionally override derives
     remove: "^ERR_",       // optionally any number of "remove" regexes
-    case: Pascal,          // optionally set case convert, defaults to "PascalCase"
     "FOOBAR" => "FooBar",  // rename specific values after pattern removal, e.g. to fix some special cases that don't follow the general pattern
   );
 
@@ -150,7 +148,7 @@ pub enum MyEnum {
 "##);
 -->
 
-See the list of all [case variants](https://docs.rs/convert_case/latest/convert_case/enum.Case.html) supported by the `convert_case` crate.
+The values of a Rust enum (and of `define_enum`) are `Pascal` case unless you pass e.g. `case: Snake` (or `case: none` to keep them). See the list of all [case variants](https://docs.rs/convert_case/latest/convert_case/enum.Case.html) supported by the `convert_case` crate.
 
 ## C enums: Rust enums, newtypes and names
 

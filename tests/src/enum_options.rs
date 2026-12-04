@@ -82,7 +82,7 @@ enum open_flags {
 };
 ",
     );
-    rename_enum!(helpers, "open_flags" => "OpenFlags", style: bitfield, names: true, remove: "^OPEN_", case: none);
+    rename_enum!(helpers, "open_flags" => "OpenFlags", style: bitfield, names: true, remove: "^OPEN_");
 
     assert_snapshot!(helpers.into_string().unwrap(), @r#"
     impl OpenFlags {
@@ -375,7 +375,7 @@ fn structs_containing_a_names_enum_keep_their_debug() {
 #[test]
 fn all_lists_values_even_when_bindgen_renames_a_keyword_constant() {
     let mut helpers = builder("enum kw { loop = 0, type = 1 };");
-    rename_enum!(helpers, "kw" => "Kw", style: newtype, names: true, case: none);
+    rename_enum!(helpers, "kw" => "Kw", style: newtype, names: true);
 
     let out = helpers.into_string().unwrap();
     assert!(out.contains("pub const loop_: Kw = Kw(0);"), "{out}");
@@ -429,7 +429,7 @@ fn a_renamer_used_twice_records_each_value_once() {
 #[test]
 fn a_constant_named_like_a_generated_item_is_an_error() {
     let mut helpers = builder("enum flags { FLAG_NONE = 0, FLAG_ALL = 3 };");
-    rename_enum!(helpers, "flags" => "Flags", style: bitfield, names: true, remove: "^FLAG_", case: none);
+    rename_enum!(helpers, "flags" => "Flags", style: bitfield, names: true, remove: "^FLAG_");
 
     let error = helpers.into_string().unwrap_err();
     assert_snapshot!(error, @"enum `Flags`: its constant `ALL` clashes with the generated `ALL`; rename it (`renames`)");
