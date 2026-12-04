@@ -152,6 +152,105 @@ pub enum MyEnum {
 
 See the list of all [case variants](https://docs.rs/convert_case/latest/convert_case/enum.Case.html) supported by the `convert_case` crate.
 
+## C enums: Rust enums, newtypes and names
+
+`rename_enum` also chooses how bindgen generates the enum, with `style`:
+
+* `rust` (the default): a Rust `enum`. Use it only for enums whose values never come back from C: a value the header
+  does not list, in a Rust `enum`, is undefined behavior.
+* `newtype`: a `#[repr(transparent)]` struct over the C integer with a constant per value. Every value is valid. Use
+  it for status codes, event ids and anything else a C library returns.
+* `bitfield`: a newtype with the bit operators, for flags.
+
+Only the enums renamed with `rename_enum` get a style. Other enums keep the builder's default (bindgen's constants,
+unless you call `rustified_enum`, `newtype_enum`, etc. yourself), also when `rename_item` or `rename_many` renames
+them.
+
+A newtype or bitfield enum can also get `names`: a generated `ALL` with every value, a `name()` returning the
+constant's name (`None` for a value the header does not list), and a `Debug` that prints it, in place of the one
+bindgen derives (structs that contain the enum keep their derived `Debug`). A Rust enum gets its names from a derive
+instead, such as [`strum::IntoStaticStr`](https://docs.rs/strum/latest/strum/derive.IntoStaticStr.html). Notes:
+
+* A bitfield value with several flags set has no name, so `READ | WRITE` prints `OpenFlags(3)`.
+* A constant named `ALL` or `name` clashes with the generated items: generation fails
+  with `NameClashError`, and a `renames` entry fixes it.
+* A `names` enum that matches no C enum gets a warning. bindgen names `typedef enum foo {..} foo_t` after the enum,
+  `foo`, not the typedef.
+* A value hidden with a bindgen annotation (`/** <div rustbindgen hide></div> */`) is still listed in `ALL` and
+  `name()`.
+
+```c
+typedef enum {
+    STATUS_OK = 0,
+    STATUS_BAD_PARAM = 2,
+    STATUS_TIMEOUT = 7,
+} status_e;
+
+enum color { COLOR_RED, COLOR_DARK_GREEN };
+```
+
+```rust,ignore
+// The values come back from C: a newtype, with names
+rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+// Only ever passed to C: a Rust enum, with names from strum
+rename_enum!(helpers, "color" => "Color", derive: [strum::IntoStaticStr], remove: "^COLOR_");
+```
+
+```rust,ignore
+// Generated, approximately
+#[repr(transparent)]
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct Status(pub ::std::os::raw::c_uint);
+impl Status {
+    pub const OK: Status = Status(0);
+    pub const BAD_PARAM: Status = Status(2);
+    pub const TIMEOUT: Status = Status(7);
+}
+impl Status {
+    pub const ALL: &'static [Self] = &[Self(0), Self(2), Self(7)];
+    pub const fn name(self) -> Option<&'static str> { /* "OK", "BAD_PARAM", "TIMEOUT", or None */ }
+}
+impl ::core::fmt::Debug for Status { /* the name, or `Status(99)` */ }
+
+#[repr(u32)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq, strum::IntoStaticStr)]
+pub enum Color {
+    Red = 0,
+    DarkGreen = 1,
+}
+```
+
+```rust,ignore
+assert_eq!(format!("{:?}", Status::BAD_PARAM), "BAD_PARAM");
+assert_eq!(format!("{:?}", Status(99)), "Status(99)");
+assert_eq!(Status(99).name(), None);
+```
+
+Without a `case`, the values of a newtype or bitfield enum keep their C case after the removals (`Status::BAD_PARAM`):
+they are associated constants, which Rust names in upper case, so the bindings need no
+`#[allow(non_upper_case_globals)]` for them. The variants of a Rust enum are `Pascal` case (`Color::DarkGreen`).
+`case: Pascal` (`case = "Pascal"` in a config file) gives Pascal-case constants, `Status::BadParam`, which then need
+that `allow`.
+
+### Anonymous types
+
+bindgen names a nested anonymous type after its C parent, even when the parent is renamed: the union in
+`typedef struct { int kind; union { int id; float value; } u; } request_t;` is `request_t__bindgen_ty_1`. When the
+parent is renamed, the helpers name it after the Rust name instead, `{parent}Anon{n}` by default: `Request` and
+`RequestAnon1`. Change the template with `set_anonymous_name(Some("{parent}Union{n}"))` (`anonymous_name` in a config
+file), or keep bindgen's names with `None` (`anonymous_name = ""`). An exact `rename_item` of the anonymous type wins.
+
+### Upgrading from 0.6
+
+* `BindingsBuilder` no longer makes every renamed enum a Rust `enum`: only those renamed with `rename_enum`, whose
+  `style` defaults to `rust`. An enum renamed only by `rename_item` or `rename_many` now keeps bindgen's default
+  style. To keep a Rust enum, rename it with `rename_enum`, or call `rustified_enum` on the builder.
+* A plain `Renamer` user calls `renamer.apply_enum_styles(builder)` instead of `.rustified_enum(renamer.get_regex_str())`,
+  and passes the generated code through `renamer.finish(code)`, which appends the `#define` enums
+  (`render_define_enums()`) and the names of `names` enums.
+* `rename_enum` in a config file now escapes `c`: it is a C name, not a regex.
+* Anonymous types of renamed parents get new names (see above). `set_anonymous_name(None)` keeps the old ones.
+
 ## Features
 
 * `config` loads helper rules from a TOML file, see below. Off by default.
@@ -224,6 +323,8 @@ Example helper config:
 
 ```toml
 debug = false
+# Name anonymous types of renamed parents; "" keeps bindgen's names
+anonymous_name = "{parent}Anon{n}"
 
 [[rename_item]]
 c = "my_struct"
@@ -240,6 +341,14 @@ rust = "MyEnum"
 remove = ["^I_SAID_", "_ENUM$"]
 case = "Pascal"
 renames = { "MV_IT" = "Value1", "MV_IT2" = "Value2" }
+
+[[rename_enum]]
+c = "status_e"
+rust = "Status"
+style = "newtype"  # "rust" (default), "newtype" or "bitfield"
+names = true       # newtype and bitfield only
+derive = ["Default"]
+remove = ["^STATUS_"]
 
 [[rename_enum_value]]
 enum_match = "^(enum )?anonymous_or_special$"
@@ -261,7 +370,7 @@ case = "Pascal"
 renames = { "WOULD_BLOCK" = "WouldBlock" }
 ```
 
-For enum variants and define-backed enum variants, `case` defaults to `Pascal` to match the macro helpers. Set `case = "none"` to preserve the identifier after removals and explicit renames.
+For enum variants and define-backed enum variants, `case` defaults to `Pascal` to match the macro helpers, except for the constants of a `newtype` or `bitfield` `rename_enum`, which keep their case. Set `case = "none"` to preserve the identifier after removals and explicit renames.
 
 ## Development
 

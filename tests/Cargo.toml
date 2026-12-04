@@ -9,6 +9,7 @@ publish = false
 [dev-dependencies]
 bindgen_helpers = { path = "..", features = ["config"] }
 insta.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

@@ -3,8 +3,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::{
-    BindgenError, Builder, DebugOutput, DefineEnum, IdentRenamer, Regex,
-    Renamer,
+    BindgenError, Builder, DebugOutput, DefineEnum, EnumOptions, IdentRenamer,
+    NameClashError, Regex, Renamer,
 };
 
 /// High-level bindgen helper that owns a configured bindgen [`Builder`].
@@ -41,6 +41,9 @@ pub enum BindingsBuilderError {
     /// Generated output was not valid UTF-8.
     #[error(transparent)]
     Utf8(#[from] std::string::FromUtf8Error),
+    /// An enum with `names` has a constant named like a generated item.
+    #[error(transparent)]
+    NameClash(#[from] NameClashError),
 }
 
 impl BindingsBuilder {
@@ -95,6 +98,26 @@ impl BindingsBuilder {
         self.renamer.define_enum(define_enum);
     }
 
+    /// Rename a C enum and its values, and choose its style, names and derives. See [`Renamer::rename_enum`].
+    ///
+    /// # Panics
+    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`](crate::EnumStyle::Rust) enum.
+    pub fn rename_enum(
+        &mut self,
+        c_name: impl AsRef<str>,
+        rust_name: impl AsRef<str>,
+        val_renamer: IdentRenamer,
+        options: EnumOptions,
+    ) {
+        self.renamer
+            .rename_enum(c_name, rust_name, val_renamer, options);
+    }
+
+    /// How to name nested anonymous types of renamed parents. See [`Renamer::set_anonymous_name`].
+    pub fn set_anonymous_name(&mut self, template: Option<&str>) {
+        self.renamer.set_anonymous_name(template);
+    }
+
     /// Generate bindings and write them to the given writer.
     ///
     /// # Errors
@@ -104,12 +127,15 @@ impl BindingsBuilder {
         self,
         mut writer: W,
     ) -> Result<(), BindingsBuilderError> {
-        self.builder
-            .rustified_enum(self.renamer.get_regex_str())
-            .parse_callbacks(Box::new(self.renamer.clone()))
+        let Self { builder, renamer } = self;
+        let mut generated = Vec::new();
+        renamer
+            .apply_enum_styles(builder)
+            .parse_callbacks(Box::new(renamer.clone()))
             .generate()?
-            .write(Box::new(&mut writer))?;
-        writer.write_all(self.renamer.render_define_enums().as_bytes())?;
+            .write(Box::new(&mut generated))?;
+        let bindings = renamer.finish(String::from_utf8(generated)?)?;
+        writer.write_all(bindings.as_bytes())?;
         Ok(())
     }
 

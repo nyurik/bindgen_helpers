@@ -1,6 +1,9 @@
 use std::fs::write;
 
-use bindgen_helpers::{define_enum, rename_enum, Case, IdentRenamer, Regex};
+use bindgen_helpers::{
+    define_enum, rename_enum, BindingsBuilder, Builder, Case, IdentRenamer,
+    Regex,
+};
 use insta::assert_snapshot;
 
 use crate::builder;
@@ -61,10 +64,8 @@ fn test_helpers_define_enum_write() {
     ");
 }
 
-#[test]
-fn test_helpers_rename_many() {
-    let mut helpers = builder(
-        r"
+/// Two C enums that a `rename_many` rule renames.
+const FOO_ENUMS_H: &str = r"
 enum foo_status {
     FOO_STATUS_OK,
     FOO_STATUS_ERR,
@@ -74,8 +75,9 @@ enum foo_mode {
     FOO_MODE_AUTO,
     FOO_MODE_MANUAL,
 };
-",
-    );
+";
+
+fn rename_foo(helpers: &mut BindingsBuilder) {
     helpers.rename_many(
         Regex::new("foo_.*").unwrap(),
         IdentRenamer {
@@ -84,6 +86,19 @@ enum foo_mode {
             ..IdentRenamer::default()
         },
     );
+}
+
+/// The output of 0.6, where every renamed enum became a Rust enum: now asked for with `rustified_enum`.
+#[test]
+fn test_helpers_rename_many() {
+    let mut helpers = BindingsBuilder::new(
+        Builder::default()
+            .header_contents("test.h", FOO_ENUMS_H)
+            .rustified_enum("foo_.*")
+            .disable_header_comment(),
+        true,
+    );
+    rename_foo(&mut helpers);
 
     assert_snapshot!(helpers.into_string().unwrap(), @r"
     #[repr(u32)]
@@ -98,6 +113,22 @@ enum foo_mode {
         FOO_MODE_AUTO = 0,
         FOO_MODE_MANUAL = 1,
     }
+    ");
+}
+
+/// A `rename_many` rule renames enums without changing their style: they stay bindgen's default constants.
+#[test]
+fn test_helpers_rename_many_keeps_the_default_enum_style() {
+    let mut helpers = builder(FOO_ENUMS_H);
+    rename_foo(&mut helpers);
+
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    pub const Status_FOO_STATUS_OK: Status = 0;
+    pub const Status_FOO_STATUS_ERR: Status = 1;
+    pub type Status = ::std::os::raw::c_uint;
+    pub const Mode_FOO_MODE_AUTO: Mode = 0;
+    pub const Mode_FOO_MODE_MANUAL: Mode = 1;
+    pub type Mode = ::std::os::raw::c_uint;
     ");
 }
 
@@ -133,8 +164,8 @@ match = "^ERR_"
 remove = ["^ERR_"]
 "#,
     );
-    let helpers = bindgen_helpers::BindingsBuilder::with_config_file(
-        bindgen_helpers::Builder::default()
+    let helpers = BindingsBuilder::with_config_file(
+        Builder::default()
             .header_contents(
                 "test.h",
                 r"
