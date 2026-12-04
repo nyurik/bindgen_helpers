@@ -94,6 +94,7 @@ version = "0.0.0"
 dependencies = [
  "bindgen_helpers",
  "insta",
+ "toml",
 ]
 
 [[package]]

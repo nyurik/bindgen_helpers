@@ -4,8 +4,8 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::{
-    BindingsBuilder, Builder, Case, DefineEnum, DefineEnumSort, IdentRenamer,
-    Regex,
+    BindingsBuilder, Builder, Case, DefineEnum, DefineEnumSort, EnumOptions,
+    EnumStyle, IdentRenamer, Regex,
 };
 
 /// Helper-specific configuration loaded by the `bindgen-helper` CLI.
@@ -15,6 +15,9 @@ pub struct HelperConfig {
     /// Enable debug warnings from the helper parse callbacks.
     #[serde(default)]
     pub debug: bool,
+    /// How to name nested anonymous types of renamed parents, see
+    /// [`Renamer::set_anonymous_name`](crate::Renamer::set_anonymous_name). An empty string keeps bindgen's names.
+    pub anonymous_name: Option<String>,
     /// Exact item rename rules.
     #[serde(default)]
     pub rename_item: Vec<RenameItemConfig>,
@@ -62,6 +65,14 @@ pub struct RenameEnumConfig {
     pub c: String,
     /// Rust enum name to generate.
     pub rust: String,
+    /// `rust` (the default), `newtype` or `bitfield`, see [`EnumStyle`].
+    pub style: Option<String>,
+    /// Generate `name()`, `ALL` and `Debug` (newtype and bitfield enums only), see [`EnumOptions::names`].
+    #[serde(default)]
+    pub names: bool,
+    /// Extra derives, e.g. `["strum::IntoStaticStr"]`.
+    #[serde(default, rename = "derive")]
+    pub derives: Vec<String>,
     /// Identifier renaming rules for enum variants.
     #[serde(flatten)]
     pub renamer: IdentRenamerConfig,
@@ -162,6 +173,14 @@ pub enum HelperConfigError {
     /// The config named an unsupported define enum sort.
     #[error("unknown define enum sort `{0}`")]
     UnknownSort(String),
+    /// The config named an unsupported enum style.
+    #[error(
+        "unknown enum style `{0}`, expected `rust`, `newtype` or `bitfield`"
+    )]
+    UnknownStyle(String),
+    /// `names` was set for a Rust enum.
+    #[error("`rename_enum` `{0}`: `names` needs `style = \"newtype\"` or `\"bitfield\"`; a Rust enum derives `Debug` (use `derive = [\"strum::IntoStaticStr\"]` for names)")]
+    NamesNeedNewtype(String),
 }
 
 impl HelperConfig {
@@ -200,6 +219,11 @@ impl HelperConfig {
         &self,
         helpers: &mut BindingsBuilder,
     ) -> Result<(), HelperConfigError> {
+        if let Some(template) = &self.anonymous_name {
+            helpers.set_anonymous_name(
+                Some(template.as_str()).filter(|t| !t.is_empty()),
+            );
+        }
         for rename in &self.rename_item {
             helpers.rename_item(&rename.c, &rename.rust);
         }
@@ -219,14 +243,25 @@ impl HelperConfig {
         }
 
         for rename in &self.rename_enum {
-            helpers.rename_item(&rename.c, &rename.rust);
-            let enum_match = format!("^(enum )?{}$", rename.c);
-            helpers.rename_enum_val(
-                Some(&enum_match),
+            let style = match &rename.style {
+                Some(style) => parse_style(style)?,
+                None => EnumStyle::Rust,
+            };
+            if rename.names && style == EnumStyle::Rust {
+                return Err(HelperConfigError::NamesNeedNewtype(
+                    rename.c.clone(),
+                ));
+            }
+            helpers.rename_enum(
+                &rename.c,
+                &rename.rust,
                 rename.renamer.to_ident_renamer(
                     "rename_enum.remove",
                     Some(Case::Pascal),
                 )?,
+                EnumOptions::new(style)
+                    .names(rename.names)
+                    .derive(rename.derives.iter().cloned()),
             );
         }
 
@@ -369,6 +404,15 @@ fn parse_sort(value: &str) -> Result<DefineEnumSort, HelperConfigError> {
         "value" => Ok(DefineEnumSort::Value),
         "valuedesc" => Ok(DefineEnumSort::ValueDesc),
         _ => Err(HelperConfigError::UnknownSort(value.to_owned())),
+    }
+}
+
+fn parse_style(value: &str) -> Result<EnumStyle, HelperConfigError> {
+    match normalize_name(value).as_str() {
+        "rust" | "rustified" => Ok(EnumStyle::Rust),
+        "newtype" => Ok(EnumStyle::Newtype),
+        "bitfield" | "bitflags" => Ok(EnumStyle::Bitfield),
+        _ => Err(HelperConfigError::UnknownStyle(value.to_owned())),
     }
 }
 

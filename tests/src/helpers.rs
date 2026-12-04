@@ -85,19 +85,13 @@ enum foo_mode {
         },
     );
 
-    assert_snapshot!(helpers.into_string().unwrap(), @r"
-    #[repr(u32)]
-    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-    pub enum Status {
-        FOO_STATUS_OK = 0,
-        FOO_STATUS_ERR = 1,
-    }
-    #[repr(u32)]
-    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-    pub enum Mode {
-        FOO_MODE_AUTO = 0,
-        FOO_MODE_MANUAL = 1,
-    }
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    pub const Status_FOO_STATUS_OK: Status = 0;
+    pub const Status_FOO_STATUS_ERR: Status = 1;
+    pub type Status = ::std::os::raw::c_uint;
+    pub const Mode_FOO_MODE_AUTO: Mode = 0;
+    pub const Mode_FOO_MODE_MANUAL: Mode = 1;
+    pub type Mode = ::std::os::raw::c_uint;
     ");
 }
 

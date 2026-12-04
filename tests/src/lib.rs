@@ -4,15 +4,15 @@ use bindgen_helpers::{BindingsBuilder, Builder, Renamer};
 
 mod c_enum;
 mod define_enum;
+mod enum_options;
 mod helpers;
 mod renames;
 
 fn test(cb: Renamer, header: &str) -> String {
     let mut output = Vec::new();
-    Builder::default()
+    cb.apply_enum_styles(Builder::default())
         .header_contents("test.h", header)
         .disable_header_comment() // version keeps changing
-        .rustified_enum(cb.get_regex_str())
         .parse_callbacks(Box::new(cb))
         .generate()
         .expect("Failed to generate bindings")
@@ -24,10 +24,9 @@ fn test(cb: Renamer, header: &str) -> String {
 
 fn test_with_define_enums(cb: &Renamer, header: &str) -> String {
     let mut output = Vec::new();
-    Builder::default()
+    cb.apply_enum_styles(Builder::default())
         .header_contents("test.h", header)
         .disable_header_comment() // version keeps changing
-        .rustified_enum(cb.get_regex_str())
         .parse_callbacks(Box::new(cb.clone()))
         .generate()
         .expect("Failed to generate bindings")

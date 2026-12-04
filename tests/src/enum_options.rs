@@ -1,0 +1,485 @@
+use bindgen_helpers::{
+    rename_enum, BindingsBuilder, Builder, HelperConfig, HelperConfigError,
+    Renamer,
+};
+use insta::assert_snapshot;
+
+use crate::builder;
+
+/// A C library's status codes: they come back from C, so a value this header does not list must stay valid.
+const STATUS_H: &str = r"
+typedef enum {
+    STATUS_OK = 0,
+    STATUS_SUCCESS = 0,
+    STATUS_BAD_PARAM = 2,
+    STATUS_TIMEOUT = 7,
+} status_e;
+";
+
+#[test]
+fn newtype_with_names() {
+    let mut helpers = builder(STATUS_H);
+    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl Status {
+        pub const Ok: Status = Status(0);
+        pub const Success: Status = Status(0);
+        pub const BadParam: Status = Status(2);
+        pub const Timeout: Status = Status(7);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+
+    impl Status {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(2), Self(7)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("Ok"),
+                2 => Some("BadParam"),
+                7 => Some("Timeout"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Status").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
+}
+
+#[test]
+fn newtype_with_names_keeping_the_case() {
+    let mut helpers = builder(STATUS_H);
+    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_", case: none);
+
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl Status {
+        pub const OK: Status = Status(0);
+        pub const SUCCESS: Status = Status(0);
+        pub const BAD_PARAM: Status = Status(2);
+        pub const TIMEOUT: Status = Status(7);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+
+    impl Status {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(2), Self(7)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("OK"),
+                2 => Some("BAD_PARAM"),
+                7 => Some("TIMEOUT"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Status").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
+}
+
+#[test]
+fn bitfield_with_names() {
+    let mut helpers = builder(
+        r"
+enum open_flags {
+    OPEN_READ = 1,
+    OPEN_WRITE = 2,
+};
+",
+    );
+    rename_enum!(helpers, "open_flags" => "OpenFlags", style: bitfield, names: true, remove: "^OPEN_", case: none);
+
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl OpenFlags {
+        pub const READ: OpenFlags = OpenFlags(1);
+        pub const WRITE: OpenFlags = OpenFlags(2);
+    }
+    impl ::std::ops::BitOr<OpenFlags> for OpenFlags {
+        type Output = Self;
+        #[inline]
+        fn bitor(self, other: Self) -> Self {
+            OpenFlags(self.0 | other.0)
+        }
+    }
+    impl ::std::ops::BitOrAssign for OpenFlags {
+        #[inline]
+        fn bitor_assign(&mut self, rhs: OpenFlags) {
+            self.0 |= rhs.0;
+        }
+    }
+    impl ::std::ops::BitAnd<OpenFlags> for OpenFlags {
+        type Output = Self;
+        #[inline]
+        fn bitand(self, other: Self) -> Self {
+            OpenFlags(self.0 & other.0)
+        }
+    }
+    impl ::std::ops::BitAndAssign for OpenFlags {
+        #[inline]
+        fn bitand_assign(&mut self, rhs: OpenFlags) {
+            self.0 &= rhs.0;
+        }
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct OpenFlags(pub ::std::os::raw::c_uint);
+
+    impl OpenFlags {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(1), Self(2)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                1 => Some("READ"),
+                2 => Some("WRITE"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for OpenFlags {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("OpenFlags").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
+}
+
+#[test]
+fn rust_enum_with_derives() {
+    let mut helpers = builder(
+        r"
+enum color {
+    COLOR_RED,
+    COLOR_DARK_GREEN,
+};
+",
+    );
+    rename_enum!(helpers, "color" => "Color", derive: [strum::IntoStaticStr, serde::Serialize], remove: "^COLOR_");
+
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    #[repr(u32)]
+    #[derive(
+        Debug,
+        Copy,
+        Clone,
+        Hash,
+        PartialEq,
+        Eq,
+        strum :: IntoStaticStr,
+        serde :: Serialize,
+    )]
+    pub enum Color {
+        Red = 0,
+        DarkGreen = 1,
+    }
+    ");
+}
+
+#[test]
+#[should_panic(expected = "`names` needs the newtype or bitfield style")]
+fn names_need_a_newtype() {
+    let mut helpers = builder(STATUS_H);
+    rename_enum!(helpers, "status_e" => "Status", names: true);
+}
+
+/// A request with an anonymous union, and one nested in it.
+const REQUEST_H: &str = r"
+typedef struct {
+    int kind;
+    union {
+        int id;
+        struct { short x; short y; } point;
+    } u;
+} request_t;
+";
+
+#[test]
+fn anonymous_types_are_named_after_their_renamed_parent() {
+    let mut helpers = builder(REQUEST_H);
+    helpers.rename_item("request_t", "Request");
+
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    pub struct Request {
+        pub kind: ::std::os::raw::c_int,
+        pub u: RequestAnon1,
+    }
+    #[repr(C)]
+    #[derive(Copy, Clone)]
+    pub union RequestAnon1 {
+        pub id: ::std::os::raw::c_int,
+        pub point: RequestAnon1Anon1,
+    }
+    #[repr(C)]
+    #[derive(Debug, Copy, Clone)]
+    pub struct RequestAnon1Anon1 {
+        pub x: ::std::os::raw::c_short,
+        pub y: ::std::os::raw::c_short,
+    }
+    #[allow(clippy::unnecessary_operation, clippy::identity_op)]
+    const _: () = {
+        ["Size of RequestAnon1Anon1"]
+            [::std::mem::size_of::<RequestAnon1Anon1>() - 4usize];
+        ["Alignment of RequestAnon1Anon1"]
+            [::std::mem::align_of::<RequestAnon1Anon1>() - 2usize];
+        ["Offset of field: RequestAnon1Anon1::x"]
+            [::std::mem::offset_of!(RequestAnon1Anon1, x) - 0usize];
+        ["Offset of field: RequestAnon1Anon1::y"]
+            [::std::mem::offset_of!(RequestAnon1Anon1, y) - 2usize];
+    };
+    #[allow(clippy::unnecessary_operation, clippy::identity_op)]
+    const _: () = {
+        ["Size of RequestAnon1"][::std::mem::size_of::<RequestAnon1>() - 4usize];
+        ["Alignment of RequestAnon1"]
+            [::std::mem::align_of::<RequestAnon1>() - 4usize];
+        ["Offset of field: RequestAnon1::id"]
+            [::std::mem::offset_of!(RequestAnon1, id) - 0usize];
+        ["Offset of field: RequestAnon1::point"]
+            [::std::mem::offset_of!(RequestAnon1, point) - 0usize];
+    };
+    #[allow(clippy::unnecessary_operation, clippy::identity_op)]
+    const _: () = {
+        ["Size of Request"][::std::mem::size_of::<Request>() - 8usize];
+        ["Alignment of Request"][::std::mem::align_of::<Request>() - 4usize];
+        ["Offset of field: Request::kind"]
+            [::std::mem::offset_of!(Request, kind) - 0usize];
+        ["Offset of field: Request::u"]
+            [::std::mem::offset_of!(Request, u) - 4usize];
+    };
+    "#);
+}
+
+#[test]
+fn anonymous_names_follow_the_template_and_exact_renames_win() {
+    let mut helpers = builder(REQUEST_H);
+    helpers.rename_item("request_t", "Request");
+    helpers.rename_item("request_t__bindgen_ty_1", "RequestTarget");
+    helpers.set_anonymous_name(Some("{parent}Part{n}"));
+
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub union RequestTarget {"), "{out}");
+    assert!(out.contains("pub struct RequestTargetPart1 {"), "{out}");
+}
+
+#[test]
+fn anonymous_names_can_be_turned_off() {
+    let mut helpers = builder(REQUEST_H);
+    helpers.rename_item("request_t", "Request");
+    helpers.set_anonymous_name(None);
+
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub union request_t__bindgen_ty_1 {"), "{out}");
+}
+
+fn config(toml: &str) -> Result<BindingsBuilder, HelperConfigError> {
+    let config: HelperConfig = toml::from_str(toml).unwrap();
+    BindingsBuilder::with_config(
+        Builder::default()
+            .header_contents("test.h", &format!("{STATUS_H}{REQUEST_H}"))
+            .disable_header_comment(),
+        &config,
+    )
+}
+
+#[test]
+fn config_has_every_enum_option() {
+    let helpers = config(
+        r#"
+anonymous_name = "{parent}Union{n}"
+
+[[rename_item]]
+c = "request_t"
+rust = "Request"
+
+[[rename_enum]]
+c = "status_e"
+rust = "Status"
+style = "newtype"
+names = true
+remove = ["^STATUS_"]
+derive = ["Default"]
+"#,
+    )
+    .unwrap();
+
+    let out = helpers.into_string().unwrap();
+    assert!(
+        out.contains("pub const BadParam: Status = Status(2);"),
+        "{out}"
+    );
+    assert!(
+        out.contains("#[derive(Copy, Clone, Hash, PartialEq, Eq, Default)]"),
+        "{out}"
+    );
+    assert!(
+        out.contains("pub const fn name(self) -> Option<&'static str>"),
+        "{out}"
+    );
+    assert!(out.contains("pub union RequestUnion1 {"), "{out}");
+}
+
+#[test]
+fn config_rejects_names_on_a_rust_enum() {
+    let error = config(
+        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nnames = true\n",
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, HelperConfigError::NamesNeedNewtype(c) if c == "status_e")
+    );
+}
+
+#[test]
+fn config_rejects_unknown_styles() {
+    let error = config("[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nstyle = \"flags\"\n").unwrap_err();
+    assert!(
+        matches!(error, HelperConfigError::UnknownStyle(s) if s == "flags")
+    );
+}
+
+#[test]
+fn config_can_turn_anonymous_names_off() {
+    let helpers = config("anonymous_name = \"\"\n[[rename_item]]\nc = \"request_t\"\nrust = \"Request\"\n").unwrap();
+    assert!(helpers
+        .into_string()
+        .unwrap()
+        .contains("pub union request_t__bindgen_ty_1 {"));
+}
+
+#[test]
+fn structs_containing_a_names_enum_keep_their_debug() {
+    let mut helpers =
+        builder(&format!("{STATUS_H}struct holder {{ status_e status; }};"));
+    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+
+    let out = helpers.into_string().unwrap();
+    assert!(
+        out.contains("#[derive(Debug, Copy, Clone)]\npub struct holder {"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "#[derive(Copy, Clone, Hash, PartialEq, Eq)]\npub struct Status("
+        ),
+        "{out}"
+    );
+    assert_eq!(
+        out.matches("impl ::core::fmt::Debug for Status").count(),
+        1,
+        "{out}"
+    );
+}
+
+#[test]
+fn all_lists_values_even_when_bindgen_renames_a_keyword_constant() {
+    let mut helpers = builder("enum kw { loop = 0, type = 1 };");
+    rename_enum!(helpers, "kw" => "Kw", style: newtype, names: true, case: none);
+
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub const loop_: Kw = Kw(0);"), "{out}");
+    assert!(
+        out.contains("pub const ALL: &'static [Self] = &[Self(0), Self(1)];"),
+        "{out}"
+    );
+    assert!(out.contains("0 => Some(\"loop\"),"), "{out}");
+}
+
+#[test]
+fn an_enum_left_out_by_the_allowlist_gets_no_names() {
+    let mut helpers = BindingsBuilder::new(
+        Builder::default()
+            .header_contents("test.h", &format!("{STATUS_H}int answer(void);"))
+            .allowlist_function("answer")
+            .disable_header_comment(),
+        false,
+    );
+    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+
+    let out = helpers.into_string().unwrap();
+    assert!(!out.contains("Status"), "{out}");
+}
+
+#[test]
+fn a_renamer_used_twice_records_each_value_once() {
+    let mut renamer = Renamer::new(false);
+    rename_enum!(renamer, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    let generate = || {
+        let mut out = Vec::new();
+        renamer
+            .apply_enum_styles(Builder::default())
+            .header_contents("test.h", STATUS_H)
+            .disable_header_comment()
+            .parse_callbacks(Box::new(renamer.clone()))
+            .generate()
+            .unwrap()
+            .write(Box::new(&mut out))
+            .unwrap();
+        renamer.finish(String::from_utf8(out).unwrap()).unwrap()
+    };
+    let first = generate();
+    assert_eq!(generate(), first);
+    assert!(
+        first.contains("&[Self(0), Self(0), Self(2), Self(7)];"),
+        "{first}"
+    );
+}
+
+#[test]
+fn a_constant_named_like_a_generated_item_is_an_error() {
+    let mut helpers = builder("enum flags { FLAG_NONE = 0, FLAG_ALL = 3 };");
+    rename_enum!(helpers, "flags" => "Flags", style: bitfield, names: true, remove: "^FLAG_", case: none);
+
+    let error = helpers.into_string().unwrap_err();
+    assert_snapshot!(error, @"enum `Flags`: its constant `ALL` clashes with the generated `ALL`; rename it (`renames`)");
+}
+
+#[test]
+fn default_and_new_renamers_name_anonymous_types_alike() {
+    for mut renamer in [Renamer::default(), Renamer::new(false)] {
+        renamer.rename_item("request_t", "Request");
+        let mut out = Vec::new();
+        renamer
+            .apply_enum_styles(Builder::default())
+            .header_contents("test.h", REQUEST_H)
+            .parse_callbacks(Box::new(renamer.clone()))
+            .generate()
+            .unwrap()
+            .write(Box::new(&mut out))
+            .unwrap();
+        assert!(String::from_utf8(out)
+            .unwrap()
+            .contains("pub union RequestAnon1 {"));
+    }
+}

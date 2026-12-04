@@ -1,11 +1,24 @@
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use bindgen::callbacks::{EnumVariantValue, IntKind, ItemInfo, ParseCallbacks};
+use bindgen::callbacks::{
+    DeriveInfo, EnumVariantValue, IntKind, ItemInfo, ParseCallbacks,
+};
+use bindgen::Builder;
 pub use convert_case::Case;
 use convert_case::Casing as _;
 pub use regex::Regex;
 
-use crate::DefineEnum;
+use crate::enum_style::{
+    enum_key, strip_derived_debug, variant_value, NameClashError, NamedEnum,
+};
+use crate::{DefineEnum, EnumOptions, EnumStyle};
+
+/// The (Rust constant name, value) pairs of an enum with [`EnumOptions::names`], in header order.
+type NamedValues = Vec<(String, i128)>;
+
+/// The default [`Renamer::set_anonymous_name`] template.
+pub const DEFAULT_ANONYMOUS_NAME: &str = "{parent}Anon{n}";
 
 /// Where [`Renamer`] reports the C items it has no rule for, when debug output is enabled.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +98,8 @@ impl IdentRenamer {
 ///     "MV_IT2" => "Value2",  // more specific value renames
 /// );
 ///
-/// let bindings = Builder::default()
+/// let builder = ren
+///     .apply_enum_styles(Builder::default())
 ///     // in real code, use .header("path/to/header.h")
 ///     .header_contents("test.h", r#"
 ///
@@ -100,11 +114,15 @@ impl IdentRenamer {
 ///     I_SAID_MV_IT2_ENUM,
 /// };
 ///
-/// "#)
-///     // note that generated regex str includes all the renames, not just enums
-///     .rustified_enum(ren.get_regex_str())
-///     .parse_callbacks(Box::new(ren))
-///     .generate().unwrap();
+/// "#);
+///
+/// let mut out = Vec::new();
+/// builder
+///     .parse_callbacks(Box::new(ren.clone()))
+///     .generate().unwrap()
+///     .write(Box::new(&mut out)).unwrap();
+/// // Appends `#define` enums and the names of `names` enums
+/// let bindings = ren.finish(String::from_utf8(out).unwrap()).unwrap();
 /// ```
 ///
 /// # Generated Code
@@ -157,7 +175,7 @@ impl IdentRenamer {
 /// }
 /// "##);
 /// -->
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct Renamer {
     /// Enable debug output
     debug: bool,
@@ -177,6 +195,12 @@ pub struct Renamer {
     enum_renames: Vec<(Option<Regex>, IdentRenamer)>,
     /// Rust enums generated from matching integer `#define` constants.
     define_enums: Vec<DefineEnum>,
+    /// Enums renamed by [`rename_enum`](Self::rename_enum): C name, Rust name and options.
+    enums: Vec<(String, String, EnumOptions)>,
+    /// Values of the enums with [`EnumOptions::names`], keyed by C enum name.
+    named_values: Arc<Mutex<HashMap<String, NamedValues>>>,
+    /// The name of an anonymous type whose parent is renamed (`None`: bindgen's own).
+    anonymous_name: Option<String>,
 }
 
 impl Renamer {
@@ -185,13 +209,37 @@ impl Renamer {
     pub fn new(debug: bool) -> Self {
         Self {
             debug,
-            ..Default::default()
+            debug_output: DebugOutput::default(),
+            item_renames: HashMap::new(),
+            item_renames_ext: Vec::new(),
+            enum_renames: Vec::new(),
+            define_enums: Vec::new(),
+            enums: Vec::new(),
+            named_values: Arc::default(),
+            anonymous_name: Some(DEFAULT_ANONYMOUS_NAME.to_owned()),
         }
+    }
+
+    /// How to name a nested anonymous type, such as the `union` in `struct request_t { union { .. } u; }`, which
+    /// bindgen calls `request_t__bindgen_ty_1` even when `request_t` is renamed. `{parent}` is the parent's Rust
+    /// name, `{n}` bindgen's number: the default [`DEFAULT_ANONYMOUS_NAME`] gives `RequestAnon1` for a `request_t`
+    /// renamed `Request`. `None` keeps bindgen's names. An exact [`rename_item`](Self::rename_item) of the anonymous
+    /// type wins, and a parent that is not renamed keeps bindgen's name.
+    pub fn set_anonymous_name(&mut self, template: Option<&str>) {
+        self.anonymous_name = template.map(ToOwned::to_owned);
     }
 
     /// Set where debug output goes, if enabled with [`Renamer::new`].
     pub fn set_debug_output(&mut self, output: DebugOutput) {
         self.debug_output = output;
+    }
+
+    /// A problem in the rules: always reported, where debug output would go.
+    fn warn(&self, what: std::fmt::Arguments<'_>) {
+        match self.debug_output {
+            DebugOutput::CargoWarning => println!("cargo::warning={what}"),
+            DebugOutput::Stderr => eprintln!("warning: {what}"),
+        }
     }
 
     fn report_unrecognized(&self, what: std::fmt::Arguments<'_>) {
@@ -207,7 +255,11 @@ impl Renamer {
         }
     }
 
-    /// Get a regex string that matches all configured C items
+    /// Get a regex string that matches all configured C items.
+    ///
+    /// Before 0.7, `BindingsBuilder` made every item matching it a Rust enum, which turned any renamed C enum into a
+    /// Rust enum (undefined behavior for a value the header does not list). Use
+    /// [`apply_enum_styles`](Self::apply_enum_styles) instead.
     #[must_use]
     pub fn get_regex_str(&self) -> String {
         self.item_renames_ext
@@ -273,6 +325,118 @@ impl Renamer {
         self.define_enums.push(define_enum);
     }
 
+    /// Rename a C enum and its values, and choose how it is generated ([`EnumOptions`]). The [`rename_enum!`]
+    /// macro calls this.
+    ///
+    /// # Panics
+    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`] enum.
+    ///
+    /// [`rename_enum!`]: crate::rename_enum
+    pub fn rename_enum(
+        &mut self,
+        c_name: impl AsRef<str>,
+        rust_name: impl AsRef<str>,
+        val_renamer: IdentRenamer,
+        options: EnumOptions,
+    ) {
+        let (c_name, rust_name) = (c_name.as_ref(), rust_name.as_ref());
+        options.validate(c_name);
+        self.rename_item(c_name, rust_name);
+        // See https://github.com/rust-lang/rust-bindgen/issues/3113#issuecomment-2844178132
+        self.rename_enum_val(
+            Some(&format!("^(enum )?{}$", regex::escape(c_name))),
+            val_renamer,
+        );
+        self.enums
+            .push((c_name.to_owned(), rust_name.to_owned(), options));
+    }
+
+    /// Set the style of each enum renamed with [`rename_enum`](Self::rename_enum) on a bindgen [`Builder`].
+    /// [`BindingsBuilder`](crate::BindingsBuilder) calls it; call it yourself when you use the `Renamer` directly,
+    /// then [`finish`](Self::finish) the generated code. Other enums keep the builder's default style.
+    #[must_use]
+    pub fn apply_enum_styles(&self, mut builder: Builder) -> Builder {
+        for (c_name, _, options) in &self.enums {
+            let name = regex::escape(c_name);
+            builder = match options.style {
+                EnumStyle::Rust => builder.rustified_enum(&name),
+                EnumStyle::Newtype => builder.newtype_enum(&name),
+                EnumStyle::Bitfield => builder.bitfield_enum(&name),
+            };
+        }
+        builder
+    }
+
+    /// Complete the code bindgen generated with this `Renamer`: append the [`DefineEnum`]s, and give each enum with
+    /// [`EnumOptions::names`] its `ALL`, `name()` and `Debug` (removing the `Debug` bindgen derived for it).
+    /// [`BindingsBuilder`](crate::BindingsBuilder) calls it.
+    ///
+    /// # Errors
+    /// If a constant of such an enum is named like a generated item (`ALL`, `name`).
+    pub fn finish(
+        &self,
+        mut bindings: String,
+    ) -> Result<String, NameClashError> {
+        bindings.push_str(&self.render_define_enums());
+        let values = self
+            .named_values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for (c_name, rust_name, _) in
+            self.enums.iter().filter(|(_, _, o)| o.names)
+        {
+            let Some(values) = values.get(c_name) else {
+                self.warn(format_args!(
+                    "rename_enum `{c_name}` has `names`, but bindgen reported no enum of that name: for \
+                     `typedef enum foo {{..}} foo_t`, the enum is `foo`"
+                ));
+                continue;
+            };
+            // An allowlist or a blocklist may have left the enum out.
+            if !strip_derived_debug(&mut bindings, rust_name) {
+                continue;
+            }
+            let named = NamedEnum {
+                rust_name: rust_name.clone(),
+                values: values.clone(),
+            };
+            if let Some(clash) = named.clash() {
+                return Err(clash);
+            }
+            bindings.push_str(&named.render());
+        }
+        Ok(bindings)
+    }
+
+    /// The Rust name of a C item, if a rule renames it.
+    fn rust_name(&self, c_name: &str) -> Option<String> {
+        if let Some(name) = self.item_renames.get(c_name) {
+            return Some(name.clone());
+        }
+        if let Some(name) = self.anonymous_rust_name(c_name) {
+            return Some(name);
+        }
+        self.item_renames_ext
+            .iter()
+            .find(|(re, _)| re.is_match(c_name))
+            .map(|(_, rn)| rn.apply(c_name))
+    }
+
+    /// `request_t__bindgen_ty_1` is `RequestAnon1` when `request_t` is renamed `Request`.
+    fn anonymous_rust_name(&self, c_name: &str) -> Option<String> {
+        let template = self.anonymous_name.as_deref()?;
+        // The parent is everything before the last `__bindgen_ty_<n>`, itself anonymous when nested.
+        let (parent, n) = c_name.rsplit_once("__bindgen_ty_")?;
+        if parent.is_empty()
+            || n.is_empty()
+            || !n.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        let parent = self.rust_name(parent)?;
+        Some(template.replace("{parent}", &parent).replace("{n}", n))
+    }
+
     /// Render all collected define-backed Rust enums.
     ///
     /// This should be called after bindgen has generated bindings. Clone the
@@ -284,6 +448,13 @@ impl Renamer {
             .iter()
             .map(DefineEnum::render)
             .collect::<String>()
+    }
+}
+
+impl Default for Renamer {
+    /// [`Renamer::new`] without debug output.
+    fn default() -> Self {
+        Self::new(false)
     }
 }
 
@@ -299,9 +470,11 @@ impl ParseCallbacks for Renamer {
         &self,
         enum_name: Option<&str>,
         value: &str,
-        _variant_value: EnumVariantValue,
+        variant: EnumVariantValue,
     ) -> Option<String> {
-        self.enum_renames
+        let key = enum_key(enum_name);
+        let renamed = self
+            .enum_renames
             .iter()
             .filter_map(|(re, rn)| match (enum_name, re) {
                 (Some(enum_name), Some(re)) if re.is_match(enum_name) => {
@@ -311,38 +484,49 @@ impl ParseCallbacks for Renamer {
                 _ => None,
             })
             .map(|rn| rn.apply(value))
-            .next()
-            .or_else(|| {
-                let name = enum_name.unwrap_or_default();
-                self.report_unrecognized(format_args!(
-                    "enum variant {name} :: {value}"
-                ));
-                None
-            })
+            .next();
+        if self
+            .enums
+            .iter()
+            .any(|(c_name, _, options)| options.names && *c_name == key)
+        {
+            let recorded = (
+                renamed.clone().unwrap_or_else(|| value.to_owned()),
+                variant_value(variant),
+            );
+            let mut named = self
+                .named_values
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let values = named.entry(key).or_default();
+            // Another run of the same rules (another target, a clone) reports the same values again.
+            if !values.contains(&recorded) {
+                values.push(recorded);
+            }
+        }
+        renamed.or_else(|| {
+            let name = enum_name.unwrap_or_default();
+            self.report_unrecognized(format_args!(
+                "enum variant {name} :: {value}"
+            ));
+            None
+        })
+    }
+
+    fn add_derives(&self, info: &DeriveInfo<'_>) -> Vec<String> {
+        self.enums
+            .iter()
+            .filter(|(_, rust_name, _)| rust_name == info.name)
+            .flat_map(|(_, _, options)| options.derives.iter().cloned())
+            .collect()
     }
 
     fn item_name(&self, item_name: ItemInfo<'_>) -> Option<String> {
         let item_name = item_name.name;
-        self.item_renames
-            .get(item_name)
-            .map(ToString::to_string)
-            .or_else(|| {
-                self.item_renames_ext
-                    .iter()
-                    .filter_map(|(re, rn)| {
-                        if re.is_match(item_name) {
-                            Some(rn)
-                        } else {
-                            None
-                        }
-                    })
-                    .map(|rn| rn.apply(item_name))
-                    .next()
-            })
-            .or_else(|| {
-                self.report_unrecognized(format_args!("item {item_name}"));
-                None
-            })
+        self.rust_name(item_name).or_else(|| {
+            self.report_unrecognized(format_args!("item {item_name}"));
+            None
+        })
     }
 }
 
