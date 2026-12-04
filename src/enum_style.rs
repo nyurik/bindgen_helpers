@@ -1,6 +1,7 @@
 use std::fmt::Write as _;
 
 use bindgen::callbacks::EnumVariantValue;
+use convert_case::Case;
 
 /// How bindgen generates a C enum renamed with [`rename_enum`](crate::BindingsBuilder::rename_enum).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -39,6 +40,19 @@ pub struct EnumOptions {
     pub names: bool,
     /// Extra derives, e.g. `strum::IntoStaticStr` or `serde::Serialize`, added after bindgen's own.
     pub derives: Vec<String>,
+}
+
+impl EnumStyle {
+    /// The case of the values when a rule sets none: `Pascal` for the variants of a Rust enum (`BadParam`), and
+    /// none for the associated constants of a newtype or bitfield enum, which keep the case of the C name
+    /// (`BAD_PARAM`), as Rust constants do.
+    #[must_use]
+    pub const fn default_case(self) -> Option<Case<'static>> {
+        match self {
+            Self::Rust => Some(Case::Pascal),
+            Self::Newtype | Self::Bitfield => None,
+        }
+    }
 }
 
 impl EnumOptions {

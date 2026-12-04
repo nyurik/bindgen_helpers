@@ -172,7 +172,7 @@ bindgen derives (structs that contain the enum keep their derived `Debug`). A Ru
 instead, such as [`strum::IntoStaticStr`](https://docs.rs/strum/latest/strum/derive.IntoStaticStr.html). Notes:
 
 * A bitfield value with several flags set has no name, so `READ | WRITE` prints `OpenFlags(3)`.
-* A constant named `ALL` or `name` (possible with `case: none`) clashes with the generated items: generation fails
+* A constant named `ALL` or `name` clashes with the generated items: generation fails
   with `NameClashError`, and a `renames` entry fixes it.
 * A `names` enum that matches no C enum gets a warning. bindgen names `typedef enum foo {..} foo_t` after the enum,
   `foo`, not the typedef.
@@ -202,13 +202,13 @@ rename_enum!(helpers, "color" => "Color", derive: [strum::IntoStaticStr], remove
 #[derive(Copy, Clone, Hash, PartialEq, Eq)]
 pub struct Status(pub ::std::os::raw::c_uint);
 impl Status {
-    pub const Ok: Status = Status(0);
-    pub const BadParam: Status = Status(2);
-    pub const Timeout: Status = Status(7);
+    pub const OK: Status = Status(0);
+    pub const BAD_PARAM: Status = Status(2);
+    pub const TIMEOUT: Status = Status(7);
 }
 impl Status {
     pub const ALL: &'static [Self] = &[Self(0), Self(2), Self(7)];
-    pub const fn name(self) -> Option<&'static str> { /* "Ok", "BadParam", "Timeout", or None */ }
+    pub const fn name(self) -> Option<&'static str> { /* "OK", "BAD_PARAM", "TIMEOUT", or None */ }
 }
 impl ::core::fmt::Debug for Status { /* the name, or `Status(99)` */ }
 
@@ -221,13 +221,16 @@ pub enum Color {
 ```
 
 ```rust,ignore
-assert_eq!(format!("{:?}", Status::BadParam), "BadParam");
+assert_eq!(format!("{:?}", Status::BAD_PARAM), "BAD_PARAM");
 assert_eq!(format!("{:?}", Status(99)), "Status(99)");
 assert_eq!(Status(99).name(), None);
 ```
 
-With `case: none` (`case = "none"` in a config file), the values keep their case after the removals:
-`Status::BAD_PARAM`.
+Without a `case`, the values of a newtype or bitfield enum keep their C case after the removals (`Status::BAD_PARAM`):
+they are associated constants, which Rust names in upper case, so the bindings need no
+`#[allow(non_upper_case_globals)]` for them. The variants of a Rust enum are `Pascal` case (`Color::DarkGreen`).
+`case: Pascal` (`case = "Pascal"` in a config file) gives Pascal-case constants, `Status::BadParam`, which then need
+that `allow`.
 
 ### Anonymous types
 
@@ -367,7 +370,7 @@ case = "Pascal"
 renames = { "WOULD_BLOCK" = "WouldBlock" }
 ```
 
-For enum variants and define-backed enum variants, `case` defaults to `Pascal` to match the macro helpers. Set `case = "none"` to preserve the identifier after removals and explicit renames.
+For enum variants and define-backed enum variants, `case` defaults to `Pascal` to match the macro helpers, except for the constants of a `newtype` or `bitfield` `rename_enum`, which keep their case. Set `case = "none"` to preserve the identifier after removals and explicit renames.
 
 ## Development
 

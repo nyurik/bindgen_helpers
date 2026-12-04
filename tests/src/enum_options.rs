@@ -23,49 +23,6 @@ fn newtype_with_names() {
 
     assert_snapshot!(helpers.into_string().unwrap(), @r#"
     impl Status {
-        pub const Ok: Status = Status(0);
-        pub const Success: Status = Status(0);
-        pub const BadParam: Status = Status(2);
-        pub const Timeout: Status = Status(7);
-    }
-    #[repr(transparent)]
-    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
-    pub struct Status(pub ::std::os::raw::c_uint);
-
-    impl Status {
-        /// Every value of the C enum, in header order (aliases included).
-        pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(2), Self(7)];
-
-        /// The name of the constant with this value, or `None` for a value the C header does not list.
-        #[must_use]
-        pub const fn name(self) -> Option<&'static str> {
-            match self.0 {
-                0 => Some("Ok"),
-                2 => Some("BadParam"),
-                7 => Some("Timeout"),
-                _ => None,
-            }
-        }
-    }
-
-    impl ::core::fmt::Debug for Status {
-        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-            match self.name() {
-                Some(name) => f.write_str(name),
-                None => f.debug_tuple("Status").field(&self.0).finish(),
-            }
-        }
-    }
-    "#);
-}
-
-#[test]
-fn newtype_with_names_keeping_the_case() {
-    let mut helpers = builder(STATUS_H);
-    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_", case: none);
-
-    assert_snapshot!(helpers.into_string().unwrap(), @r#"
-    impl Status {
         pub const OK: Status = Status(0);
         pub const SUCCESS: Status = Status(0);
         pub const BAD_PARAM: Status = Status(2);
@@ -100,6 +57,19 @@ fn newtype_with_names_keeping_the_case() {
         }
     }
     "#);
+}
+
+#[test]
+fn newtype_with_pascal_case_constants() {
+    let mut helpers = builder(STATUS_H);
+    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_", case: Pascal);
+
+    let out = helpers.into_string().unwrap();
+    assert!(
+        out.contains("pub const BadParam: Status = Status(2);"),
+        "{out}"
+    );
+    assert!(out.contains("2 => Some(\"BadParam\"),"), "{out}");
 }
 
 #[test]
@@ -336,7 +306,7 @@ derive = ["Default"]
 
     let out = helpers.into_string().unwrap();
     assert!(
-        out.contains("pub const BadParam: Status = Status(2);"),
+        out.contains("pub const BAD_PARAM: Status = Status(2);"),
         "{out}"
     );
     assert!(
@@ -482,4 +452,46 @@ fn default_and_new_renamers_name_anonymous_types_alike() {
             .unwrap()
             .contains("pub union RequestAnon1 {"));
     }
+}
+
+#[test]
+fn a_style_applies_to_its_own_enum_only() {
+    // bindgen anchors its enum patterns (`^(..)$`): `status` does not reach `status_flags`.
+    let mut helpers =
+        builder("enum status { S_OK };\nenum status_flags { F_A = 1 };");
+    rename_enum!(helpers, "status" => "Status", style: newtype, remove: "^S_");
+
+    let out = helpers.into_string().unwrap();
+    assert!(
+        out.contains("pub struct Status(pub ::std::os::raw::c_uint);"),
+        "{out}"
+    );
+    assert!(
+        out.contains("pub type status_flags = ::std::os::raw::c_uint;"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_renamer_reused_on_another_header_lists_only_its_values() {
+    let mut renamer = Renamer::new(false);
+    rename_enum!(renamer, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    let generate = |header: &str| {
+        let mut out = Vec::new();
+        renamer
+            .apply_enum_styles(Builder::default())
+            .header_contents("test.h", header)
+            .parse_callbacks(Box::new(renamer.clone()))
+            .generate()
+            .unwrap()
+            .write(Box::new(&mut out))
+            .unwrap();
+        renamer.finish(String::from_utf8(out).unwrap()).unwrap()
+    };
+    generate(STATUS_H);
+    let other = generate("typedef enum { STATUS_READY = 5 } status_e;");
+    assert!(
+        other.contains("pub const ALL: &'static [Self] = &[Self(5)];"),
+        "{other}"
+    );
 }

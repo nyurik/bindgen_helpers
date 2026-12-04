@@ -257,7 +257,7 @@ impl HelperConfig {
                 &rename.rust,
                 rename.renamer.to_ident_renamer(
                     "rename_enum.remove",
-                    Some(Case::Pascal),
+                    style.default_case(),
                 )?,
                 EnumOptions::new(style)
                     .names(rename.names)

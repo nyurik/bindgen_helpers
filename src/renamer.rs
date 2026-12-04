@@ -378,14 +378,14 @@ impl Renamer {
         mut bindings: String,
     ) -> Result<String, NameClashError> {
         bindings.push_str(&self.render_define_enums());
-        let values = self
+        let mut values = self
             .named_values
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         for (c_name, rust_name, _) in
             self.enums.iter().filter(|(_, _, o)| o.names)
         {
-            let Some(values) = values.get(c_name) else {
+            let Some(enum_values) = values.get(c_name) else {
                 self.warn(format_args!(
                     "rename_enum `{c_name}` has `names`, but bindgen reported no enum of that name: for \
                      `typedef enum foo {{..}} foo_t`, the enum is `foo`"
@@ -398,13 +398,16 @@ impl Renamer {
             }
             let named = NamedEnum {
                 rust_name: rust_name.clone(),
-                values: values.clone(),
+                values: enum_values.clone(),
             };
             if let Some(clash) = named.clash() {
+                values.clear();
                 return Err(clash);
             }
             bindings.push_str(&named.render());
         }
+        // The next run of these rules, maybe on another header, records its own values.
+        values.clear();
         Ok(bindings)
     }
 

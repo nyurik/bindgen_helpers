@@ -30,16 +30,19 @@ pub use config::*;
 /// [`EnumStyle`]), `names: true` (see [`EnumOptions::names`]), `derive: [..]`, any number of `remove:` regexes,
 /// `case:` (a [`Case`] variant, or `none` to keep the names as they are), then explicit `"C" => "Rust"` renames.
 ///
+/// Without `case:`, the values of a Rust enum are variants in `Pascal` case (`BadParam`), and those of a newtype
+/// or bitfield enum, which are associated constants, keep their case (`BAD_PARAM`), as Rust constants do.
+///
 /// ```
 /// use bindgen_helpers::{rename_enum, BindingsBuilder, Builder};
 ///
 /// let mut helpers = BindingsBuilder::new(Builder::default(), false);
-/// // `status_e` values come back from C: a newtype keeps unlisted ones valid. `STATUS_BAD_PARAM` is `BadParam`.
+/// // `status_e` values come back from C: a newtype keeps unlisted ones valid. `STATUS_BAD_PARAM` is `BAD_PARAM`.
 /// rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
 /// // A Rust enum, with names from strum instead
 /// rename_enum!(helpers, "color_e" => "Color", derive: [strum::IntoStaticStr], remove: "^COLOR_");
-/// // Keep the values as they are: `MODE_AUTO` stays `MODE_AUTO`
-/// rename_enum!(helpers, "mode_e" => "Mode", style: newtype, case: none);
+/// // Pascal-case constants instead: `MODE_AUTO` is `Mode::Auto`
+/// rename_enum!(helpers, "mode_e" => "Mode", style: newtype, remove: "^MODE_", case: Pascal);
 /// ```
 #[macro_export]
 macro_rules! rename_enum {
@@ -72,9 +75,9 @@ macro_rules! rename_enum {
                         )
                     }
                 },
-                $( case: $crate::__case!($case), )?
+                case: $crate::__enum_case!($($style)? ; $($case)?),
                 renames: vec![$( ($itm.into(), $ren.into()), )*].into_iter().collect(),
-                ..$crate::IdentRenamer::default_case($crate::Case::Pascal)
+                ..$crate::IdentRenamer::default()
             },
             $crate::EnumOptions::new($crate::__style!($($style)?))
                 $( .names($names) )?
@@ -92,6 +95,19 @@ macro_rules! __case {
     };
     ($case:ident) => {
         Some($crate::Case::$case)
+    };
+}
+
+/// The case of `rename_enum!` values: the `case:` option, else `Pascal` for Rust enum variants and none (keep it)
+/// for newtype and bitfield constants.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __enum_case {
+    ($($style:ident)? ; $case:ident) => {
+        $crate::__case!($case)
+    };
+    ($($style:ident)? ;) => {
+        $crate::EnumStyle::default_case($crate::__style!($($style)?))
     };
 }
 
