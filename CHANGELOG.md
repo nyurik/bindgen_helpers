@@ -27,6 +27,9 @@ See [Upgrading from 0.6](README.md#upgrading-from-06) for before-and-after examp
   value-renaming regex as is, so a name with regex characters also renamed the values of other enums.
 - **`rename_enum!` calls a `rename_enum` method** on the target, instead of `rename_item` and `rename_enum_val`.
   `Renamer` and `BindingsBuilder` have it; a custom type passed to the macro needs one.
+- **Config structs have new fields**: `HelperConfig::anonymous_name`, and `style`, `names` and `derives` on
+  `RenameEnumConfig`. Code that builds them with a struct literal adds the fields or uses `..Default::default()`
+  (`HelperConfig`); parsing a TOML file is unaffected.
 
 ### Added
 

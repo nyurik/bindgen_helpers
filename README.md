@@ -295,6 +295,10 @@ value-renaming regex as is, so a name with regex characters, such as `.`, also r
 **`rename_enum!` calls a `rename_enum` method** on its target, where 0.6 called `rename_item` and `rename_enum_val`.
 `Renamer` and `BindingsBuilder` have it; a type of your own passed to the macro needs one too.
 
+**The config structs have new fields**: `HelperConfig::anonymous_name`, and `style`, `names` and `derives` on
+`RenameEnumConfig`. Loading a TOML file is unaffected; code that builds them with a struct literal must set the new
+fields, or use `..HelperConfig::default()`.
+
 ## Features
 
 * `config` loads helper rules from a TOML file, see below. Off by default.
