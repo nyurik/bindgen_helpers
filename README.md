@@ -330,6 +330,14 @@ not `request_t__bindgen_ty_1` (see [Anonymous types](#anonymous-types)). To keep
 `helpers.set_anonymous_name(None)`, or set `anonymous_name = ""` in a config file. `Renamer::default()` now equals
 `Renamer::new(false)`, which names them too.
 
+**One rule per C enum.** A second rule for the same enum now panics, or, in a config file, fails with
+`DuplicateEnum`. 0.6 accepted it and mixed the two: the type name from one rule, the values from the other.
+
+**Rules for anonymous enum values now apply.** `rename_enum_val(None, ..)`, and `[[rename_enum_value]]` without
+`enum_match`, rename the values of an enum without a name, such as `enum { FOO_A, FOO_B };`. In 0.6 they did
+nothing, because bindgen reports such an enum by clang's spelling, `enum (unnamed at foo.h:1:1)`. If you have such a
+rule, check the constants it now renames.
+
 **An enum macro takes a C name, not a regex.** The macros and the config file now escape it. 0.6 put it into the
 value-renaming regex as is, so a name with regex characters, such as `.`, also renamed the values of other enums.
 
