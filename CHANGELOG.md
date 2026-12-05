@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1](https://github.com/nyurik/bindgen_helpers/compare/v0.8.0...v0.8.1) - 2026-12-05
+
+### Other
+
+- README intro names both published crates ([#60](https://github.com/nyurik/bindgen_helpers/pull/60))
+
 ## [0.8.0](https://github.com/nyurik/bindgen_helpers/compare/v0.7.0...v0.8.0) - 2026-12-05
 
 0.7.0 was out for a day, so this entry covers everything since 0.6. The README's
