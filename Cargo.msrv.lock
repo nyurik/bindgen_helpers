@@ -85,6 +85,7 @@ version = "0.6.1"
 dependencies = [
  "bindgen",
  "bindgen_helpers",
+ "insta",
  "thiserror",
 ]
 

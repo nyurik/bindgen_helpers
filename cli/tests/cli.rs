@@ -47,7 +47,7 @@ fn cli_generates_plain_bindgen_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_eq!(stdout(&output), "pub const FOO_VALUE: u32 = 1;\n");
+    insta::assert_snapshot!(stdout(&output), @"pub const FOO_VALUE: u32 = 1;");
     assert!(stderr(&output).contains("warning: no --helper-config provided"));
 }
 
@@ -65,14 +65,11 @@ fn cli_generates_plain_bindgen_enum_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        "\
-pub const plain_enum_PLAIN_A: plain_enum = 0;
-pub const plain_enum_PLAIN_B: plain_enum = 1;
-pub type plain_enum = ::std::os::raw::c_uint;
-"
-    );
+    insta::assert_snapshot!(stdout(&output), @"
+    pub const plain_enum_PLAIN_A: plain_enum = 0;
+    pub const plain_enum_PLAIN_B: plain_enum = 1;
+    pub type plain_enum = ::std::os::raw::c_uint;
+    ");
 }
 
 const HELPER_HEADER: &str = r"
@@ -97,15 +94,6 @@ match = "^ERR_"
 remove = ["^ERR_"]
 "#;
 
-fn assert_helper_output(stdout: &str) {
-    assert!(stdout.contains("pub enum MyEnum"));
-    assert!(stdout.contains("Yes = 0"));
-    assert!(stdout.contains("No = 1"));
-    assert!(stdout.contains("pub enum ErrorCode"));
-    assert!(stdout.contains("Foo = 1,"));
-    assert!(stdout.contains("Bar = 2,"));
-}
-
 #[test]
 fn cli_define_enum_does_not_need_allowlisted_constants() {
     let header = TempFile::new("allowlist.h", HELPER_HEADER);
@@ -124,7 +112,23 @@ fn cli_define_enum_does_not_need_allowlisted_constants() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("pub const ERR_FOO"), "{stdout}");
-    assert_helper_output(&stdout);
+    insta::assert_snapshot!(stdout, @"
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
 }
 
 #[test]
@@ -150,7 +154,25 @@ debug = true
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("warning"), "{stdout}");
-    assert_helper_output(&stdout);
+    insta::assert_snapshot!(stdout, @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
     assert!(
         stderr(&output).contains("warning: unrecognized item ERR_FOO"),
         "{}",
@@ -175,7 +197,25 @@ fn cli_applies_helper_config_and_bindgen_flags() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_helper_output(&stdout(&output));
+    insta::assert_snapshot!(stdout(&output), @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
 }
 
 #[test]
@@ -196,8 +236,27 @@ fn cli_accepts_equals_form_and_output_file() {
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert_eq!(stdout(&output), "", "output went to stdout despite -o");
-    assert_helper_output(
-        &fs::read_to_string(out.path()).expect("failed to read output file"),
+    insta::assert_snapshot!(
+        fs::read_to_string(out.path()).expect("failed to read output file"),
+        @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    "
     );
 }
 

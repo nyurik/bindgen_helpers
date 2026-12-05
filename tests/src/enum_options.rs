@@ -65,12 +65,42 @@ fn newtype_with_pascal_case_constants() {
     let mut helpers = builder(STATUS_H);
     newtype_enum!(helpers, "status_e" => "Status", remove: "^STATUS_", case: Pascal);
 
-    let out = helpers.into_string().unwrap();
-    assert!(
-        out.contains("pub const BadParam: Status = Status(2);"),
-        "{out}"
-    );
-    assert!(out.contains("2 => Some(\"BadParam\"),"), "{out}");
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl Status {
+        pub const Ok: Status = Status(0);
+        pub const Success: Status = Status(0);
+        pub const BadParam: Status = Status(2);
+        pub const Timeout: Status = Status(7);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+
+    impl Status {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(2), Self(7)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("Ok"),
+                2 => Some("BadParam"),
+                7 => Some("Timeout"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Status").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
 }
 
 #[test]
@@ -396,7 +426,18 @@ fn the_0_6_rename_enum_macro_is_rustified_enum() {
         rustified_enum!(h, "status_e" => "Status", remove: "^STATUS_", "OK" => "Fine");
     });
     assert_eq!(old, new);
-    assert!(old.contains("pub enum Status {"), "{old}");
+    assert_snapshot!(old, @"
+    impl Status {
+        pub const Success: Status = Status::Fine;
+    }
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum Status {
+        Fine = 0,
+        BadParam = 2,
+        Timeout = 7,
+    }
+    ");
 }
 
 #[test]
@@ -486,13 +527,39 @@ fn all_lists_values_even_when_bindgen_renames_a_keyword_constant() {
     let mut helpers = builder("enum kw { loop = 0, type = 1 };");
     newtype_enum!(helpers, "kw" => "Kw");
 
-    let out = helpers.into_string().unwrap();
-    assert!(out.contains("pub const loop_: Kw = Kw(0);"), "{out}");
-    assert!(
-        out.contains("pub const ALL: &'static [Self] = &[Self(0), Self(1)];"),
-        "{out}"
-    );
-    assert!(out.contains("0 => Some(\"loop\"),"), "{out}");
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl Kw {
+        pub const loop_: Kw = Kw(0);
+        pub const type_: Kw = Kw(1);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Kw(pub ::std::os::raw::c_uint);
+
+    impl Kw {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(0), Self(1)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("loop"),
+                1 => Some("type"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Kw {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Kw").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
 }
 
 #[test]
@@ -529,10 +596,42 @@ fn a_renamer_used_twice_records_each_value_once() {
     };
     let first = generate();
     assert_eq!(generate(), first);
-    assert!(
-        first.contains("&[Self(0), Self(0), Self(2), Self(7)];"),
-        "{first}"
-    );
+    assert_snapshot!(first, @r#"
+    impl Status {
+        pub const OK: Status = Status(0);
+        pub const SUCCESS: Status = Status(0);
+        pub const BAD_PARAM: Status = Status(2);
+        pub const TIMEOUT: Status = Status(7);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+
+    impl Status {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(2), Self(7)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                0 => Some("OK"),
+                2 => Some("BAD_PARAM"),
+                7 => Some("TIMEOUT"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Status").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
 }
 
 #[test]
@@ -573,15 +672,16 @@ enum status_flags { F_A = 1 };",
     );
     newtype_enum!(helpers, "status" => "Status", names: false, remove: "^S_");
 
-    let out = helpers.into_string().unwrap();
-    assert!(
-        out.contains("pub struct Status(pub ::std::os::raw::c_uint);"),
-        "{out}"
-    );
-    assert!(
-        out.contains("pub type status_flags = ::std::os::raw::c_uint;"),
-        "{out}"
-    );
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    impl Status {
+        pub const OK: Status = Status(0);
+    }
+    #[repr(transparent)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+    pub const status_flags_F_A: status_flags = 1;
+    pub type status_flags = ::std::os::raw::c_uint;
+    ");
 }
 
 #[test]
@@ -593,6 +693,7 @@ fn a_renamer_reused_on_another_header_lists_only_its_values() {
         renamer
             .apply_enum_styles(Builder::default())
             .header_contents("test.h", header)
+            .disable_header_comment()
             .parse_callbacks(Box::new(renamer.clone()))
             .generate()
             .unwrap()
@@ -602,10 +703,37 @@ fn a_renamer_reused_on_another_header_lists_only_its_values() {
     };
     generate(STATUS_H);
     let other = generate("typedef enum { STATUS_READY = 5 } status_e;");
-    assert!(
-        other.contains("pub const ALL: &'static [Self] = &[Self(5)];"),
-        "{other}"
-    );
+    assert_snapshot!(other, @r#"
+    impl Status {
+        pub const READY: Status = Status(5);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Status(pub ::std::os::raw::c_uint);
+
+    impl Status {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(5)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                5 => Some("READY"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Status {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Status").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
 }
 
 #[test]
@@ -682,8 +810,11 @@ remove = ['^FOO_']
     )
     .unwrap();
 
-    let out = helpers.into_string().unwrap();
-    assert!(out.contains("pub const First: _bindgen_ty_1 = 1;"), "{out}");
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    pub const First: _bindgen_ty_1 = 1;
+    pub const Second: _bindgen_ty_1 = 2;
+    pub type _bindgen_ty_1 = ::std::os::raw::c_uint;
+    ");
 }
 
 #[test]
@@ -693,16 +824,39 @@ fn names_of_negative_values() {
     );
     newtype_enum!(helpers, "err_e" => "Err", remove: "^ERR_");
 
-    let out = helpers.into_string().unwrap();
-    assert!(
-        out.contains("pub struct Err(pub ::std::os::raw::c_int);"),
-        "{out}"
-    );
-    assert!(
-        out.contains(
-            "pub const ALL: &'static [Self] = &[Self(-1), Self(0), Self(2)];"
-        ),
-        "{out}"
-    );
-    assert!(out.contains("            -1 => Some(\"FAIL\"),\n"), "{out}");
+    assert_snapshot!(helpers.into_string().unwrap(), @r#"
+    impl Err {
+        pub const FAIL: Err = Err(-1);
+        pub const OK: Err = Err(0);
+        pub const BUSY: Err = Err(2);
+    }
+    #[repr(transparent)]
+    #[derive(Copy, Clone, Hash, PartialEq, Eq)]
+    pub struct Err(pub ::std::os::raw::c_int);
+
+    impl Err {
+        /// Every value of the C enum, in header order (aliases included).
+        pub const ALL: &'static [Self] = &[Self(-1), Self(0), Self(2)];
+
+        /// The name of the constant with this value, or `None` for a value the C header does not list.
+        #[must_use]
+        pub const fn name(self) -> Option<&'static str> {
+            match self.0 {
+                -1 => Some("FAIL"),
+                0 => Some("OK"),
+                2 => Some("BUSY"),
+                _ => None,
+            }
+        }
+    }
+
+    impl ::core::fmt::Debug for Err {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            match self.name() {
+                Some(name) => f.write_str(name),
+                None => f.debug_tuple("Err").field(&self.0).finish(),
+            }
+        }
+    }
+    "#);
 }
