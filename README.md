@@ -8,8 +8,18 @@
 [![CI build status](https://github.com/nyurik/bindgen_helpers/actions/workflows/ci.yml/badge.svg)](https://github.com/nyurik/bindgen_helpers/actions)
 [![Codecov](https://img.shields.io/codecov/c/github/nyurik/bindgen_helpers)](https://app.codecov.io/gh/nyurik/bindgen_helpers)
 
-Utilities for shaping Rust code generated from C headers with [bindgen](https://rust-lang.github.io/rust-bindgen/).
-This crate re-exports bindgen and adds a small wrapper for common cleanup tasks: renaming generated items, rustifying and renaming C enums, applying regex removals and case conversion to identifiers, and collecting matching integer `#define` constants into additional Rust enums.
+Utilities for shaping Rust code generated from C headers with [bindgen](https://rust-lang.github.io/rust-bindgen/):
+renaming generated items, choosing how C enums are generated (Rust enums, newtypes, bitfields) and renaming their
+values, applying regex removals and case conversion to identifiers, and collecting matching integer `#define`
+constants into additional Rust enums.
+
+Two crates are published:
+
+* `bindgen_helpers`, a library for `build.rs` scripts and other Rust code. It re-exports bindgen and adds the helpers
+  to it. Most of this document is about it.
+* `bindgen_helpers_cli`, the `bindgen-helper` command-line tool, documented in [CLI usage](#cli-usage) below. It takes
+  bindgen's own arguments, plus a config file with the helper rules, which makes it a fit for bindings checked into a
+  repository.
 
 The lower-level `Renamer` type implements bindgen parse callbacks directly for existing bindgen-style build scripts.
 For new code, `BindingsBuilder` wraps an already configured bindgen `Builder`, installs the callbacks, runs generation, and writes the final bindings with any helper-generated enums appended.
