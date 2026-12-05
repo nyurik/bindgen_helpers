@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/nyurik/bindgen_helpers/compare/v0.7.0...v0.8.0) - 2026-12-05
+
+### Added
+
+- [**breaking**] rustified_enum!, newtype_enum! and bitfield_enum!; deprecate rename_enum! ([#57](https://github.com/nyurik/bindgen_helpers/pull/57))
+
+### Other
+
+- meaningful coverage gaps, and a fix for anonymous enum values ([#59](https://github.com/nyurik/bindgen_helpers/pull/59))
+
 ## [0.7.0](https://github.com/nyurik/bindgen_helpers/compare/v0.6.2...v0.7.0) - 2026-12-04
 
 ### Breaking changes
