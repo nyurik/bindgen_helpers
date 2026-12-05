@@ -1,7 +1,7 @@
 use std::fs::write;
 
 use bindgen_helpers::{
-    define_enum, rename_enum, BindingsBuilder, Builder, Case, IdentRenamer,
+    define_enum, rustified_enum, BindingsBuilder, Builder, Case, IdentRenamer,
     Regex,
 };
 use insta::assert_snapshot;
@@ -27,7 +27,7 @@ enum my_enum {
 };
 ",
     );
-    rename_enum!(helpers, "my_enum" => "MyEnum", remove: "^I_SAID_");
+    rustified_enum!(helpers, "my_enum" => "MyEnum", remove: "^I_SAID_");
 
     assert_snapshot!(helpers.into_string().unwrap(), @r"
     #[repr(u32)]
@@ -153,7 +153,7 @@ fn test_helpers_with_config_file() {
     let path = write_helper_config(
         "with_config_file",
         r#"
-[[rename_enum]]
+[[rustified_enum]]
 c = "my_enum"
 rust = "MyEnum"
 remove = ["^I_SAID_"]

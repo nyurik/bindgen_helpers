@@ -1,4 +1,4 @@
-use bindgen_helpers::{rename_enum, Renamer};
+use bindgen_helpers::{rustified_enum, Renamer};
 use insta::assert_snapshot;
 
 use crate::test;
@@ -15,7 +15,7 @@ enum my_enum {
 ";
 
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_enum" => "MyEnum");
+    rustified_enum!(cb, "my_enum" => "MyEnum");
 
     assert_snapshot!(test(cb, header), @r"
     #[repr(u32)]
@@ -29,7 +29,7 @@ enum my_enum {
     ");
 
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_enum" => "MyEnum", remove: "^I_SAID_", remove: "DID_NOT" , remove: "_ANYTHING$", remove: "^I_SAID_(RENAME_)?", "RENAME_IT" => "Renamed", "YES" => "Maybe");
+    rustified_enum!(cb, "my_enum" => "MyEnum", remove: "^I_SAID_", remove: "DID_NOT" , remove: "_ANYTHING$", remove: "^I_SAID_(RENAME_)?", "RENAME_IT" => "Renamed", "YES" => "Maybe");
 
     assert_snapshot!(test(cb, header), @r"
     #[repr(u32)]
@@ -43,7 +43,7 @@ enum my_enum {
     ");
 
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_enum" => "MyEnum", case: Snake);
+    rustified_enum!(cb, "my_enum" => "MyEnum", case: Snake);
 
     assert_snapshot!(test(cb, header), @r"
     #[repr(u32)]

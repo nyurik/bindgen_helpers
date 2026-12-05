@@ -84,7 +84,7 @@ enum my_enum {
 ";
 
 const HELPER_CONFIG: &str = r#"
-[[rename_enum]]
+[[rustified_enum]]
 c = "my_enum"
 rust = "MyEnum"
 remove = ["^I_SAID_"]

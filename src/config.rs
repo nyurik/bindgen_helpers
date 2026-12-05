@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -24,9 +24,24 @@ pub struct HelperConfig {
     /// Regex item rename rules.
     #[serde(default)]
     pub rename_many: Vec<RenameManyConfig>,
-    /// Enum and enum variant rename rules.
+    /// C enums generated as Rust `enum`s, see [`rustified_enum!`](crate::rustified_enum).
     #[serde(default)]
-    pub rename_enum: Vec<RenameEnumConfig>,
+    pub rustified_enum: Vec<RustifiedEnumConfig>,
+    /// The 0.6 name of [`rustified_enum`](Self::rustified_enum), which it is applied as. Loading a config that
+    /// uses it prints a deprecation warning: use `[[rustified_enum]]` for a Rust enum, or `[[newtype_enum]]` if
+    /// the values come back from C.
+    #[serde(default)]
+    #[deprecated(
+        since = "0.8.0",
+        note = "use `rustified_enum` for a Rust enum, or `newtype_enum` if the values come back from C"
+    )]
+    pub rename_enum: Vec<RustifiedEnumConfig>,
+    /// C enums generated as newtypes, see [`newtype_enum!`](crate::newtype_enum).
+    #[serde(default)]
+    pub newtype_enum: Vec<NewtypeEnumConfig>,
+    /// C enums of flags, generated as newtypes with bit operators, see [`bitfield_enum!`](crate::bitfield_enum).
+    #[serde(default)]
+    pub bitfield_enum: Vec<NewtypeEnumConfig>,
     /// Enum variant rename rules without renaming the enum item itself.
     #[serde(default)]
     pub rename_enum_value: Vec<RenameEnumValueConfig>,
@@ -57,23 +72,37 @@ pub struct RenameManyConfig {
     pub renamer: IdentRenamerConfig,
 }
 
-/// C enum and enum variant rename.
+/// A C enum generated as a Rust `enum`, renamed with its values: `[[rustified_enum]]`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RenameEnumConfig {
+pub struct RustifiedEnumConfig {
     /// C enum name to rename.
     pub c: String,
     /// Rust enum name to generate.
     pub rust: String,
-    /// `rust` (the default), `newtype` or `bitfield`, see [`EnumStyle`].
-    pub style: Option<String>,
-    /// Generate `name()`, `ALL` and `Debug` (newtype and bitfield enums only), see [`EnumOptions::names`].
-    #[serde(default)]
-    pub names: bool,
     /// Extra derives, e.g. `["strum::IntoStaticStr"]`.
     #[serde(default, rename = "derive")]
     pub derives: Vec<String>,
-    /// Identifier renaming rules for enum variants.
+    /// Identifier renaming rules for the values. `case` defaults to `Pascal`.
+    #[serde(flatten)]
+    pub renamer: IdentRenamerConfig,
+}
+
+/// A C enum generated as a newtype, renamed with its values: `[[newtype_enum]]`, or `[[bitfield_enum]]` for flags.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewtypeEnumConfig {
+    /// C enum name to rename.
+    pub c: String,
+    /// Rust type name to generate.
+    pub rust: String,
+    /// Generate `name()`, `ALL` and `Debug`, see [`EnumOptions::names`]. Default: on for `[[newtype_enum]]`, off
+    /// for `[[bitfield_enum]]`.
+    pub names: Option<bool>,
+    /// Extra derives, e.g. `["serde::Serialize"]`.
+    #[serde(default, rename = "derive")]
+    pub derives: Vec<String>,
+    /// Identifier renaming rules for the values. `case` defaults to none: the values keep the case of the C names.
     #[serde(flatten)]
     pub renamer: IdentRenamerConfig,
 }
@@ -173,14 +202,10 @@ pub enum HelperConfigError {
     /// The config named an unsupported define enum sort.
     #[error("unknown define enum sort `{0}`")]
     UnknownSort(String),
-    /// The config named an unsupported enum style.
-    #[error(
-        "unknown enum style `{0}`, expected `rust`, `newtype` or `bitfield`"
-    )]
-    UnknownStyle(String),
-    /// `names` was set for a Rust enum.
-    #[error("`rename_enum` `{0}`: `names` needs `style = \"newtype\"` or `\"bitfield\"`; a Rust enum derives `Debug` (use `derive = [\"strum::IntoStaticStr\"]` for names)")]
-    NamesNeedNewtype(String),
+    /// Two enum rules (`[[rustified_enum]]`, `[[newtype_enum]]`, `[[bitfield_enum]]` or `[[rename_enum]]`) name the
+    /// same C enum, which would get its type name from one and its values or style from the other.
+    #[error("enum `{0}` is renamed twice: give each C enum one rule")]
+    DuplicateEnum(String),
 }
 
 impl HelperConfig {
@@ -219,6 +244,7 @@ impl HelperConfig {
         &self,
         helpers: &mut BindingsBuilder,
     ) -> Result<(), HelperConfigError> {
+        self.check_enums_are_unique()?;
         if let Some(template) = &self.anonymous_name {
             helpers.set_anonymous_name(
                 Some(template.as_str()).filter(|t| !t.is_empty()),
@@ -242,28 +268,7 @@ impl HelperConfig {
             );
         }
 
-        for rename in &self.rename_enum {
-            let style = match &rename.style {
-                Some(style) => parse_style(style)?,
-                None => EnumStyle::Rust,
-            };
-            if rename.names && style == EnumStyle::Rust {
-                return Err(HelperConfigError::NamesNeedNewtype(
-                    rename.c.clone(),
-                ));
-            }
-            helpers.rename_enum(
-                &rename.c,
-                &rename.rust,
-                rename.renamer.to_ident_renamer(
-                    "rename_enum.remove",
-                    style.default_case(),
-                )?,
-                EnumOptions::new(style)
-                    .names(rename.names)
-                    .derive(rename.derives.iter().cloned()),
-            );
-        }
+        self.apply_enums_to(helpers)?;
 
         for rename in &self.rename_enum_value {
             if let Some(enum_match) = &rename.enum_match {
@@ -309,6 +314,85 @@ impl HelperConfig {
             helpers.define_enum(define_enum);
         }
 
+        Ok(())
+    }
+
+    /// No two enum rules may name the same C enum (`enum foo` and `foo` are the same).
+    fn check_enums_are_unique(&self) -> Result<(), HelperConfigError> {
+        #[allow(deprecated)]
+        let names = self
+            .rustified_enum
+            .iter()
+            .chain(&self.rename_enum)
+            .map(|r| r.c.as_str())
+            .chain(
+                self.newtype_enum
+                    .iter()
+                    .chain(&self.bitfield_enum)
+                    .map(|r| r.c.as_str()),
+            );
+        let mut seen = HashSet::new();
+        for name in names {
+            if !seen.insert(name.strip_prefix("enum ").unwrap_or(name)) {
+                return Err(HelperConfigError::DuplicateEnum(name.to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The enum tables: `[[rustified_enum]]`, `[[newtype_enum]]` and `[[bitfield_enum]]`.
+    fn apply_enums_to(
+        &self,
+        helpers: &mut BindingsBuilder,
+    ) -> Result<(), HelperConfigError> {
+        #[allow(deprecated)]
+        if !self.rename_enum.is_empty() {
+            helpers.warn(format_args!(
+                "`[[rename_enum]]` is deprecated: use `[[rustified_enum]]` for a Rust enum, or `[[newtype_enum]]` \
+                 if the values come back from C"
+            ));
+        }
+        #[allow(deprecated)]
+        let rustified = self.rustified_enum.iter().chain(&self.rename_enum);
+        for rename in rustified {
+            helpers.rename_enum(
+                &rename.c,
+                &rename.rust,
+                rename.renamer.to_ident_renamer(
+                    "rustified_enum.remove",
+                    EnumStyle::Rust.default_case(),
+                )?,
+                EnumOptions::new(EnumStyle::Rust)
+                    .derive(rename.derives.iter().cloned()),
+            );
+        }
+        for (rules, style, field, default_names) in [
+            (
+                &self.newtype_enum,
+                EnumStyle::Newtype,
+                "newtype_enum.remove",
+                true,
+            ),
+            (
+                &self.bitfield_enum,
+                EnumStyle::Bitfield,
+                "bitfield_enum.remove",
+                false,
+            ),
+        ] {
+            for rename in rules {
+                helpers.rename_enum(
+                    &rename.c,
+                    &rename.rust,
+                    rename
+                        .renamer
+                        .to_ident_renamer(field, style.default_case())?,
+                    EnumOptions::new(style)
+                        .names(rename.names.unwrap_or(default_names))
+                        .derive(rename.derives.iter().cloned()),
+                );
+            }
+        }
         Ok(())
     }
 }
@@ -404,15 +488,6 @@ fn parse_sort(value: &str) -> Result<DefineEnumSort, HelperConfigError> {
         "value" => Ok(DefineEnumSort::Value),
         "valuedesc" => Ok(DefineEnumSort::ValueDesc),
         _ => Err(HelperConfigError::UnknownSort(value.to_owned())),
-    }
-}
-
-fn parse_style(value: &str) -> Result<EnumStyle, HelperConfigError> {
-    match normalize_name(value).as_str() {
-        "rust" | "rustified" => Ok(EnumStyle::Rust),
-        "newtype" => Ok(EnumStyle::Newtype),
-        "bitfield" | "bitflags" => Ok(EnumStyle::Bitfield),
-        _ => Err(HelperConfigError::UnknownStyle(value.to_owned())),
     }
 }
 
@@ -553,7 +628,7 @@ enum_match = "["
             case: Some("none".to_owned()),
             ..IdentRenamerConfig::default()
         }
-        .to_ident_renamer("rename_enum.remove", Some(Case::Pascal))
+        .to_ident_renamer("rustified_enum.remove", Some(Case::Pascal))
         .unwrap();
 
         assert!(renamer.remove.is_none());

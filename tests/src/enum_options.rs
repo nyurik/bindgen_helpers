@@ -1,5 +1,6 @@
 use bindgen_helpers::{
-    rename_enum, BindingsBuilder, Builder, HelperConfig, HelperConfigError,
+    bitfield_enum, newtype_enum, rustified_enum, BindingsBuilder, Builder,
+    EnumOptions, EnumStyle, HelperConfig, HelperConfigError, IdentRenamer,
     Renamer,
 };
 use insta::assert_snapshot;
@@ -19,7 +20,7 @@ typedef enum {
 #[test]
 fn newtype_with_names() {
     let mut helpers = builder(STATUS_H);
-    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    newtype_enum!(helpers, "status_e" => "Status", remove: "^STATUS_");
 
     assert_snapshot!(helpers.into_string().unwrap(), @r#"
     impl Status {
@@ -62,7 +63,7 @@ fn newtype_with_names() {
 #[test]
 fn newtype_with_pascal_case_constants() {
     let mut helpers = builder(STATUS_H);
-    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_", case: Pascal);
+    newtype_enum!(helpers, "status_e" => "Status", remove: "^STATUS_", case: Pascal);
 
     let out = helpers.into_string().unwrap();
     assert!(
@@ -82,7 +83,7 @@ enum open_flags {
 };
 ",
     );
-    rename_enum!(helpers, "open_flags" => "OpenFlags", style: bitfield, names: true, remove: "^OPEN_");
+    bitfield_enum!(helpers, "open_flags" => "OpenFlags", names: true, remove: "^OPEN_");
 
     assert_snapshot!(helpers.into_string().unwrap(), @r#"
     impl OpenFlags {
@@ -155,7 +156,7 @@ enum color {
 };
 ",
     );
-    rename_enum!(helpers, "color" => "Color", derive: [strum::IntoStaticStr, serde::Serialize], remove: "^COLOR_");
+    rustified_enum!(helpers, "color" => "Color", derive: [strum::IntoStaticStr, serde::Serialize], remove: "^COLOR_");
 
     assert_snapshot!(helpers.into_string().unwrap(), @"
     #[repr(u32)]
@@ -179,8 +180,14 @@ enum color {
 #[test]
 #[should_panic(expected = "`names` needs the newtype or bitfield style")]
 fn names_need_a_newtype() {
+    // `rustified_enum!` has no `names` option; the method checks it.
     let mut helpers = builder(STATUS_H);
-    rename_enum!(helpers, "status_e" => "Status", names: true);
+    helpers.rename_enum(
+        "status_e",
+        "Status",
+        IdentRenamer::default(),
+        EnumOptions::new(EnumStyle::Rust).names(true),
+    );
 }
 
 /// A request with an anonymous union, and one nested in it.
@@ -293,11 +300,9 @@ anonymous_name = "{parent}Union{n}"
 c = "request_t"
 rust = "Request"
 
-[[rename_enum]]
+[[newtype_enum]]
 c = "status_e"
 rust = "Status"
-style = "newtype"
-names = true
 remove = ["^STATUS_"]
 derive = ["Default"]
 "#,
@@ -321,21 +326,89 @@ derive = ["Default"]
 }
 
 #[test]
-fn config_rejects_names_on_a_rust_enum() {
-    let error = config(
-        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nnames = true\n",
+fn config_has_no_names_on_a_rust_enum() {
+    let error = toml::from_str::<HelperConfig>(
+        "[[rustified_enum]]\nc = \"status_e\"\nrust = \"Status\"\nnames = true\n",
     )
     .unwrap_err();
     assert!(
-        matches!(error, HelperConfigError::NamesNeedNewtype(c) if c == "status_e")
+        error.to_string().contains("unknown field `names`"),
+        "{error}"
     );
 }
 
 #[test]
-fn config_rejects_unknown_styles() {
-    let error = config("[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nstyle = \"flags\"\n").unwrap_err();
+fn config_accepts_the_0_6_rename_enum_table_as_a_rust_enum() {
+    let helpers = config(
+        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nremove = [\"^STATUS_\"]\n",
+    )
+    .unwrap();
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub enum Status {\n    Ok = 0,"), "{out}");
+}
+
+#[test]
+fn config_rejects_the_0_7_style_key() {
+    let error = toml::from_str::<HelperConfig>(
+        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nstyle = \"newtype\"\n",
+    )
+    .unwrap_err();
     assert!(
-        matches!(error, HelperConfigError::UnknownStyle(s) if s == "flags")
+        error.to_string().contains("unknown field `style`"),
+        "{error}"
+    );
+}
+
+#[test]
+#[allow(deprecated)]
+fn the_0_6_rename_enum_macro_is_rustified_enum() {
+    let generate = |rename: fn(&mut BindingsBuilder)| {
+        let mut helpers = builder(STATUS_H);
+        rename(&mut helpers);
+        helpers.into_string().unwrap()
+    };
+    let old = generate(|h| {
+        bindgen_helpers::rename_enum!(h, "status_e" => "Status", remove: "^STATUS_", "OK" => "Fine");
+    });
+    let new = generate(|h| {
+        rustified_enum!(h, "status_e" => "Status", remove: "^STATUS_", "OK" => "Fine");
+    });
+    assert_eq!(old, new);
+    assert!(old.contains("pub enum Status {"), "{old}");
+}
+
+#[test]
+fn config_newtype_names_can_be_turned_off_and_bitfield_names_on() {
+    let config: HelperConfig = toml::from_str(
+        r#"
+[[newtype_enum]]
+c = "status_e"
+rust = "Status"
+names = false
+
+[[bitfield_enum]]
+c = "open_flags"
+rust = "OpenFlags"
+names = true
+"#,
+    )
+    .unwrap();
+    let helpers = BindingsBuilder::with_config(
+        Builder::default()
+            .header_contents(
+                "test.h",
+                &format!("{STATUS_H}enum open_flags {{ OPEN_READ = 1, OPEN_WRITE = 2 }};"),
+            )
+            .disable_header_comment(),
+        &config,
+    )
+    .unwrap();
+
+    let out = helpers.into_string().unwrap();
+    assert!(!out.contains("impl ::core::fmt::Debug for Status"), "{out}");
+    assert!(
+        out.contains("impl ::core::fmt::Debug for OpenFlags"),
+        "{out}"
     );
 }
 
@@ -352,7 +425,7 @@ fn config_can_turn_anonymous_names_off() {
 fn structs_containing_a_names_enum_keep_their_debug() {
     let mut helpers =
         builder(&format!("{STATUS_H}struct holder {{ status_e status; }};"));
-    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    newtype_enum!(helpers, "status_e" => "Status", remove: "^STATUS_");
 
     let out = helpers.into_string().unwrap();
     assert!(
@@ -375,7 +448,7 @@ fn structs_containing_a_names_enum_keep_their_debug() {
 #[test]
 fn all_lists_values_even_when_bindgen_renames_a_keyword_constant() {
     let mut helpers = builder("enum kw { loop = 0, type = 1 };");
-    rename_enum!(helpers, "kw" => "Kw", style: newtype, names: true);
+    newtype_enum!(helpers, "kw" => "Kw");
 
     let out = helpers.into_string().unwrap();
     assert!(out.contains("pub const loop_: Kw = Kw(0);"), "{out}");
@@ -395,7 +468,7 @@ fn an_enum_left_out_by_the_allowlist_gets_no_names() {
             .disable_header_comment(),
         false,
     );
-    rename_enum!(helpers, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    newtype_enum!(helpers, "status_e" => "Status", remove: "^STATUS_");
 
     let out = helpers.into_string().unwrap();
     assert!(!out.contains("Status"), "{out}");
@@ -404,7 +477,7 @@ fn an_enum_left_out_by_the_allowlist_gets_no_names() {
 #[test]
 fn a_renamer_used_twice_records_each_value_once() {
     let mut renamer = Renamer::new(false);
-    rename_enum!(renamer, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    newtype_enum!(renamer, "status_e" => "Status", remove: "^STATUS_");
     let generate = || {
         let mut out = Vec::new();
         renamer
@@ -429,7 +502,7 @@ fn a_renamer_used_twice_records_each_value_once() {
 #[test]
 fn a_constant_named_like_a_generated_item_is_an_error() {
     let mut helpers = builder("enum flags { FLAG_NONE = 0, FLAG_ALL = 3 };");
-    rename_enum!(helpers, "flags" => "Flags", style: bitfield, names: true, remove: "^FLAG_");
+    bitfield_enum!(helpers, "flags" => "Flags", names: true, remove: "^FLAG_");
 
     let error = helpers.into_string().unwrap_err();
     assert_snapshot!(error, @"enum `Flags`: its constant `ALL` clashes with the generated `ALL`; rename it (`renames`)");
@@ -459,7 +532,7 @@ fn a_style_applies_to_its_own_enum_only() {
     // bindgen anchors its enum patterns (`^(..)$`): `status` does not reach `status_flags`.
     let mut helpers =
         builder("enum status { S_OK };\nenum status_flags { F_A = 1 };");
-    rename_enum!(helpers, "status" => "Status", style: newtype, remove: "^S_");
+    newtype_enum!(helpers, "status" => "Status", names: false, remove: "^S_");
 
     let out = helpers.into_string().unwrap();
     assert!(
@@ -475,7 +548,7 @@ fn a_style_applies_to_its_own_enum_only() {
 #[test]
 fn a_renamer_reused_on_another_header_lists_only_its_values() {
     let mut renamer = Renamer::new(false);
-    rename_enum!(renamer, "status_e" => "Status", style: newtype, names: true, remove: "^STATUS_");
+    newtype_enum!(renamer, "status_e" => "Status", remove: "^STATUS_");
     let generate = |header: &str| {
         let mut out = Vec::new();
         renamer
@@ -494,4 +567,31 @@ fn a_renamer_reused_on_another_header_lists_only_its_values() {
         other.contains("pub const ALL: &'static [Self] = &[Self(5)];"),
         "{other}"
     );
+}
+
+#[test]
+fn config_rejects_two_rules_for_one_enum() {
+    for second in [
+        "newtype_enum",
+        "bitfield_enum",
+        "rustified_enum",
+        "rename_enum",
+    ] {
+        let error = config(&format!(
+            "[[newtype_enum]]\nc = \"status_e\"\nrust = \"Status\"\n\n[[{second}]]\nc = \"status_e\"\nrust = \"Other\"\n"
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(&error, HelperConfigError::DuplicateEnum(c) if c == "status_e"),
+            "{second}: {error}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "enum `status_e` is renamed twice")]
+fn a_second_rule_for_one_enum_panics() {
+    let mut helpers = builder(STATUS_H);
+    newtype_enum!(helpers, "status_e" => "Status");
+    rustified_enum!(helpers, "status_e" => "Other");
 }

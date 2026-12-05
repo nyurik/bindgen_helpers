@@ -79,7 +79,7 @@ impl IdentRenamer {
 ///
 /// ```
 /// // build.rs
-/// use bindgen_helpers::{Builder, Renamer, rename_enum};
+/// use bindgen_helpers::{rustified_enum, Builder, Renamer};
 ///
 /// // true to enable debug output as warnings
 /// let mut ren = Renamer::new(true);
@@ -88,7 +88,7 @@ impl IdentRenamer {
 /// ren.rename_item("my_struct", "MyStruct");
 ///
 /// // rename an enum and its values
-/// rename_enum!(
+/// rustified_enum!(
 ///     ren,
 ///     "my_enum" => "MyEnum", // rename the enum itself
 ///     remove: "^I_SAID_",    // optionally any number of "remove" regexes
@@ -235,7 +235,7 @@ impl Renamer {
     }
 
     /// A problem in the rules: always reported, where debug output would go.
-    fn warn(&self, what: std::fmt::Arguments<'_>) {
+    pub(crate) fn warn(&self, what: std::fmt::Arguments<'_>) {
         match self.debug_output {
             DebugOutput::CargoWarning => println!("cargo::warning={what}"),
             DebugOutput::Stderr => eprintln!("warning: {what}"),
@@ -325,13 +325,16 @@ impl Renamer {
         self.define_enums.push(define_enum);
     }
 
-    /// Rename a C enum and its values, and choose how it is generated ([`EnumOptions`]). The [`rename_enum!`]
-    /// macro calls this.
+    /// Rename a C enum and its values, and choose how it is generated ([`EnumOptions`]). The
+    /// [`rustified_enum!`], [`newtype_enum!`] and [`bitfield_enum!`] macros call this.
     ///
     /// # Panics
-    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`] enum.
+    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`] enum, or if the enum is already renamed: two rules
+    /// for one enum would give it its type name from one and its values or style from the other.
     ///
-    /// [`rename_enum!`]: crate::rename_enum
+    /// [`rustified_enum!`]: crate::rustified_enum
+    /// [`newtype_enum!`]: crate::newtype_enum
+    /// [`bitfield_enum!`]: crate::bitfield_enum
     pub fn rename_enum(
         &mut self,
         c_name: impl AsRef<str>,
@@ -341,6 +344,11 @@ impl Renamer {
     ) {
         let (c_name, rust_name) = (c_name.as_ref(), rust_name.as_ref());
         options.validate(c_name);
+        let key = enum_key(Some(c_name));
+        assert!(
+            !self.enums.iter().any(|(c, _, _)| enum_key(Some(c)) == key),
+            "enum `{c_name}` is renamed twice: give each C enum one rule"
+        );
         self.rename_item(c_name, rust_name);
         // See https://github.com/rust-lang/rust-bindgen/issues/3113#issuecomment-2844178132
         self.rename_enum_val(
