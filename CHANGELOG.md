@@ -7,7 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0](https://github.com/nyurik/bindgen_helpers/compare/v0.7.0...v0.8.0) - 2026-12-05
+
+0.7.0 was out for a day, so this entry covers everything since 0.6. The README's
+[Upgrading from 0.6](README.md#upgrading-from-06) has before-and-after examples for each change.
+
+### Upgrading from 0.6
+
+- **One macro per enum style.** `rustified_enum!` generates a Rust `enum`, as 0.6's `rename_enum!` did: use it for
+  values only ever passed to C. `newtype_enum!` generates a newtype with a constant per value, so a value the header
+  does not list stays valid: use it for values that come back from C, such as status codes. `bitfield_enum!` is a
+  newtype with the bit operators, for flags. The config tables are `[[rustified_enum]]`, `[[newtype_enum]]` and
+  `[[bitfield_enum]]`. `rename_enum!` and `[[rename_enum]]` still work, with 0.6's output, but they are deprecated
+  and warn.
+- **Only those macros choose an enum's style.** 0.6 made every enum that any rule renamed a Rust `enum`, also those
+  renamed by `rename_item` or `rename_many`. Those enums now keep the builder's default style. To keep a Rust enum,
+  rename it with `rustified_enum!`, or call `rustified_enum` on the bindgen builder.
+- **Code that uses a `Renamer` without `BindingsBuilder`** calls `renamer.apply_enum_styles(builder)` instead of
+  `.rustified_enum(renamer.get_regex_str())`, and passes the generated code through `renamer.finish(code)`, which
+  appends the `#define` enums and the generated names.
+- **Anonymous types of renamed parents get Rust names**: `request_t__bindgen_ty_1` is `RequestAnon1` when
+  `request_t` is renamed `Request`. `set_anonymous_name(None)`, or `anonymous_name = ""` in a config file, keeps
+  bindgen's names.
+- **One rule per C enum.** A second rule for the same enum panics, or fails with `DuplicateEnum` in a config file.
+- **Rules for anonymous enum values now apply.** `rename_enum_val(None, ..)` and `[[rename_enum_value]]` without
+  `enum_match` did nothing in 0.6; they now rename the values of an enum without a name, so their output changes.
+- **An enum macro takes a C name, not a regex**: the macros and the config file escape it.
+- **The enum macros call a `rename_enum` method** on their target. `Renamer` and `BindingsBuilder` have it; a type of
+  your own passed to a macro needs one.
+- **Config structs**: `RenameEnumConfig` is replaced by `RustifiedEnumConfig` and `NewtypeEnumConfig`, and
+  `HelperConfig` has new fields. Loading a TOML file is unaffected; a struct literal must set the new fields, or use
+  `..HelperConfig::default()`.
+
+### Upgrading from 0.7
+
+- `style` is gone: `rename_enum!` with `style: newtype` (or `bitfield`, `rust`) becomes `newtype_enum!` (or
+  `bitfield_enum!`, `rustified_enum!`), and `[[rename_enum]]` with `style` becomes the table of that name.
+- `names` is on by default for a newtype: a 0.7 newtype without `names: true` needs `names: false` to keep its
+  output.
+- The `UnknownStyle` and `NamesNeedNewtype` config errors are removed.
+
+### Added
+
+- [**breaking**] rustified_enum!, newtype_enum! and bitfield_enum!; deprecate rename_enum! ([#57](https://github.com/nyurik/bindgen_helpers/pull/57))
+
+### Fixed
+
+- `rename_enum_val(None, ..)` and `[[rename_enum_value]]` without `enum_match` rename the values of anonymous enums
+  ([#59](https://github.com/nyurik/bindgen_helpers/pull/59))
+
+### Other
+
+- meaningful coverage gaps, and a fix for anonymous enum values ([#59](https://github.com/nyurik/bindgen_helpers/pull/59))
+
 ## [0.7.0](https://github.com/nyurik/bindgen_helpers/compare/v0.6.2...v0.7.0) - 2026-12-04
+
+Replaced by 0.8.0 a day later: its `style` option is now a macro per style. Upgrading from 0.6, read 0.8.0 instead.
 
 ### Breaking changes
 
