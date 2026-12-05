@@ -570,4 +570,21 @@ mod tests {
 
         assert_eq!(renamer.apply("ERR_FOO"), "ERR_FOO");
     }
+
+    /// Only bindgen's own names of nested anonymous types, `<parent>__bindgen_ty_<digits>`, are named after the
+    /// parent. A C identifier that merely contains `__bindgen_ty_` keeps its name, even when its prefix is a
+    /// renamed type.
+    #[test]
+    fn anonymous_names_need_bindgens_exact_shape() {
+        let mut renamer = Renamer::new(false);
+        renamer.rename_item("foo", "Foo");
+
+        assert_eq!(
+            renamer.anonymous_rust_name("foo__bindgen_ty_2").as_deref(),
+            Some("FooAnon2")
+        );
+        assert_eq!(renamer.anonymous_rust_name("foo__bindgen_ty_x"), None);
+        assert_eq!(renamer.anonymous_rust_name("foo__bindgen_ty_"), None);
+        assert_eq!(renamer.anonymous_rust_name("__bindgen_ty_1"), None);
+    }
 }
