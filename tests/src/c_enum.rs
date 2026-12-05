@@ -1,4 +1,4 @@
-use bindgen_helpers::{rename_enum, IdentRenamer, Renamer};
+use bindgen_helpers::{rustified_enum, IdentRenamer, Renamer};
 use insta::assert_snapshot;
 
 use crate::test;
@@ -6,11 +6,11 @@ use crate::test;
 #[test]
 fn test_enum_types() {
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_enum1" => "MyEnum1", remove: "fo");
-    rename_enum!(cb, "my_enum2" => "MyEnum2", remove: "fo");
-    rename_enum!(cb, "my_enum3" => "MyEnum3", remove: "fo");
-    rename_enum!(cb, "my_enum4a" => "MyEnum4a", remove: "fo");
-    rename_enum!(cb, "my_enum4b" => "MyEnum4b", remove: "fo");
+    rustified_enum!(cb, "my_enum1" => "MyEnum1", remove: "fo");
+    rustified_enum!(cb, "my_enum2" => "MyEnum2", remove: "fo");
+    rustified_enum!(cb, "my_enum3" => "MyEnum3", remove: "fo");
+    rustified_enum!(cb, "my_enum4a" => "MyEnum4a", remove: "fo");
+    rustified_enum!(cb, "my_enum4b" => "MyEnum4b", remove: "fo");
 
     assert_snapshot!(test(cb, r"
 enum my_enum1 { foo1 };
@@ -45,7 +45,7 @@ typedef enum my_enum4a { foo4 } my_enum4b;
 #[test]
 fn test_remove_to_reserved() {
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_fn_enum" => "MyFn", remove: "foo_", case: Lower);
+    rustified_enum!(cb, "my_fn_enum" => "MyFn", remove: "foo_", case: Lower);
 
     assert_snapshot!(test(cb, r"
 typedef enum { foo_fn } my_fn_enum;
@@ -84,10 +84,10 @@ typedef enum my_enum4a { foo4 } my_enum4b;
 #[test]
 fn test_substr() {
     let mut cb = Renamer::new(true);
-    rename_enum!(cb, "my_enum" => "MyEnum", remove: "f");
-    rename_enum!(cb, "my_enum_foo" => "MyEnumFoo", remove: "oo");
-    rename_enum!(cb, "an_enum_foo" => "AnEnumFoo", remove: "oo");
-    rename_enum!(cb, "an_enum" => "AnEnum", remove: "f");
+    rustified_enum!(cb, "my_enum" => "MyEnum", remove: "f");
+    rustified_enum!(cb, "my_enum_foo" => "MyEnumFoo", remove: "oo");
+    rustified_enum!(cb, "an_enum_foo" => "AnEnumFoo", remove: "oo");
+    rustified_enum!(cb, "an_enum" => "AnEnum", remove: "f");
 
     assert_snapshot!(test(cb, r"
 enum my_enum { foo1 };
