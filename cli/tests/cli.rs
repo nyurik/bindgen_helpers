@@ -2,6 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use insta::assert_snapshot;
+
 /// A temp file that is removed on drop, so failing assertions do not leak it.
 struct TempFile(PathBuf);
 
@@ -47,7 +49,7 @@ fn cli_generates_plain_bindgen_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    insta::assert_snapshot!(stdout(&output), @"pub const FOO_VALUE: u32 = 1;");
+    assert_snapshot!(stdout(&output), @"pub const FOO_VALUE: u32 = 1;");
     assert!(stderr(&output).contains("warning: no --helper-config provided"));
 }
 
@@ -65,7 +67,7 @@ fn cli_generates_plain_bindgen_enum_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    insta::assert_snapshot!(stdout(&output), @"
+    assert_snapshot!(stdout(&output), @"
     pub const plain_enum_PLAIN_A: plain_enum = 0;
     pub const plain_enum_PLAIN_B: plain_enum = 1;
     pub type plain_enum = ::std::os::raw::c_uint;
@@ -112,7 +114,7 @@ fn cli_define_enum_does_not_need_allowlisted_constants() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("pub const ERR_FOO"), "{stdout}");
-    insta::assert_snapshot!(stdout, @"
+    assert_snapshot!(stdout, @"
     #[repr(u32)]
     #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
     pub enum MyEnum {
@@ -154,7 +156,7 @@ debug = true
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("warning"), "{stdout}");
-    insta::assert_snapshot!(stdout, @"
+    assert_snapshot!(stdout, @"
     pub const ERR_FOO: u32 = 1;
     pub const ERR_BAR: u32 = 2;
     #[repr(u32)]
@@ -197,7 +199,7 @@ fn cli_applies_helper_config_and_bindgen_flags() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    insta::assert_snapshot!(stdout(&output), @"
+    assert_snapshot!(stdout(&output), @"
     pub const ERR_FOO: u32 = 1;
     pub const ERR_BAR: u32 = 2;
     #[repr(u32)]
@@ -236,7 +238,7 @@ fn cli_accepts_equals_form_and_output_file() {
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert_eq!(stdout(&output), "", "output went to stdout despite -o");
-    insta::assert_snapshot!(
+    assert_snapshot!(
         fs::read_to_string(out.path()).expect("failed to read output file"),
         @"
     pub const ERR_FOO: u32 = 1;
