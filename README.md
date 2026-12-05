@@ -264,41 +264,28 @@ parent is renamed, the helpers name it after the Rust name instead, `{parent}Ano
 `RequestAnon1`. Change the template with `set_anonymous_name(Some("{parent}Union{n}"))` (`anonymous_name` in a config
 file), or keep bindgen's names with `None` (`anonymous_name = ""`). An exact `rename_item` of the anonymous type wins.
 
-### Upgrading from 0.7
-
-0.8 replaces `rename_enum!` and its `style:` option with one macro per style, and the `[[rename_enum]]` config table
-with one table per style. The old ones are gone, so an old build script or config fails loudly instead of changing
-what it generates:
-
-| 0.7 | 0.8 |
-|---|---|
-| `rename_enum!(h, "c" => "R", ..)` | `rustified_enum!(h, "c" => "R", ..)` |
-| `rename_enum!(h, "c" => "R", style: newtype, names: true, ..)` | `newtype_enum!(h, "c" => "R", ..)` |
-| `rename_enum!(h, "c" => "R", style: newtype, ..)` | `newtype_enum!(h, "c" => "R", names: false, ..)` |
-| `rename_enum!(h, "c" => "R", style: bitfield, ..)` | `bitfield_enum!(h, "c" => "R", ..)` |
-| `[[rename_enum]]`, no `style` | `[[rustified_enum]]` |
-| `[[rename_enum]]`, `style = "newtype"`, `names = true` | `[[newtype_enum]]` |
-| `[[rename_enum]]`, `style = "newtype"` | `[[newtype_enum]]` with `names = false` |
-| `[[rename_enum]]`, `style = "bitfield"` | `[[bitfield_enum]]` |
-
-* 0.7's other spellings map the same way: `style: rust` (`"rust"`, `"rustified"`) to `rustified_enum`, and
-  `"bitflags"` to `bitfield_enum`. `names: true` on a bitfield stays as it is.
-* `names` is on by default for a newtype: its `Debug` prints `BAD_PARAM`, not `Status(2)`. Names replace the
-  derived `Debug`, so code that uses a `Renamer` without `BindingsBuilder` must pass the generated code through
-  `renamer.finish(code)` (see the 0.6 notes below), or use `names: false`.
-* `rustified_enum!` has no `names` option, and `[[rustified_enum]]` rejects a `names` key: a Rust enum derives
-  `Debug`, and can derive names too (`derive: [strum::IntoStaticStr]`).
-* The `rename_enum` method and `EnumOptions` are unchanged: the macros call it.
-* `HelperConfig::rename_enum` and `RenameEnumConfig` are replaced by `rustified_enum`, `newtype_enum` and
-  `bitfield_enum`, of types `RustifiedEnumConfig` and `NewtypeEnumConfig`. The `UnknownStyle` and
-  `NamesNeedNewtype` config errors are gone, as there is no `style` key to get wrong.
-
 ### Upgrading from 0.6
 
+**`rename_enum!` is now three macros, one per style.** 0.6's `rename_enum!` always generated a Rust `enum`. 0.8
+removes it, along with the `[[rename_enum]]` config table, so an old build script or config fails loudly instead of
+quietly changing what it generates. Pick the macro by where the enum's values come from:
+
+| 0.6 | 0.8 | Use it for |
+|---|---|---|
+| `rename_enum!(h, "c" => "R", ..)` | `rustified_enum!(h, "c" => "R", ..)`: the same output | values only ever passed to C |
+| | `newtype_enum!(h, "c" => "R", ..)` | values that come back from C, such as status codes |
+| | `bitfield_enum!(h, "c" => "R", ..)` | flags |
+| `[[rename_enum]]` | `[[rustified_enum]]`, `[[newtype_enum]]` or `[[bitfield_enum]]` | the same |
+
+The options are the same as before, plus `derive: [..]` on all three and `names` on the newtypes. A Rust `enum`
+holding a value its header does not list is undefined behavior, so for an enum whose values come back from C,
+`newtype_enum!` is the safe choice. Its values keep their C case (`Status::BAD_PARAM`). It also gets `names` by
+default: a generated `ALL`, `name()`, and a `Debug` that prints `BAD_PARAM` instead of `Status(2)`. `names: false`
+turns them off.
+
 **Only the enum macros choose an enum's style.** 0.6 made every enum that any rule renamed a Rust `enum`, also those
-renamed by `rename_item` or `rename_many`. A Rust `enum` holding a value its header does not list is undefined
-behavior, so 0.7 leaves those enums in the builder's default style (bindgen's constants, unless you configure
-another):
+renamed by `rename_item` or `rename_many`. Those enums now keep the builder's default style (bindgen's constants,
+unless you configure another):
 
 ```c
 enum foo_status { FOO_STATUS_OK, FOO_STATUS_ERR };
@@ -311,11 +298,10 @@ helpers.rename_many(Regex::new("foo_.*").unwrap(), IdentRenamer {
     ..IdentRenamer::default()
 });
 // 0.6: pub enum Status { FOO_STATUS_OK = 0, FOO_STATUS_ERR = 1 }
-// 0.7: pub const Status_FOO_STATUS_OK: Status = 0; pub type Status = c_uint; ...
+// 0.8: pub const Status_FOO_STATUS_OK: Status = 0; pub type Status = c_uint; ...
 ```
 
-To keep the 0.6 output, ask bindgen for a Rust enum, or rename the enum with `rustified_enum!` (`rename_enum!` in
-0.7). For values that come back from C, `newtype_enum!` is the safe choice.
+To keep the 0.6 output, ask bindgen for a Rust enum, or give the enum a rule of its own:
 
 ```rust,ignore
 // The same rename_many, with the 0.6 output
@@ -325,14 +311,14 @@ rustified_enum!(helpers, "foo_status" => "Status", remove: "^FOO_STATUS_");
 ```
 
 **Using a `Renamer` without `BindingsBuilder`.** Let the renamer set the enum styles, and pass the generated code
-through `finish`, which appends the `#define` enums (what `render_define_enums()` returned) and the names of
-`names` enums:
+through `finish`. It appends the `#define` enums (what `render_define_enums()` returned) and the names of `names`
+enums. A `names` enum has no `Debug` without it.
 
 ```rust,ignore
 // 0.6
 let bindings = builder.rustified_enum(renamer.get_regex_str()).parse_callbacks(Box::new(renamer.clone())).generate()?;
 let code = bindings.to_string() + &renamer.render_define_enums();
-// 0.7
+// 0.8
 let bindings = renamer.apply_enum_styles(builder).parse_callbacks(Box::new(renamer.clone())).generate()?;
 let code = renamer.finish(bindings.to_string())?;
 ```
@@ -348,9 +334,14 @@ value-renaming regex as is, so a name with regex characters, such as `.`, also r
 **The enum macros call a `rename_enum` method** on their target, where 0.6's `rename_enum!` called `rename_item`
 and `rename_enum_val`. `Renamer` and `BindingsBuilder` have it; a type of your own passed to a macro needs one too.
 
-**The config structs have new fields**: `HelperConfig::anonymous_name`, and the enum tables (see the 0.7 notes
-above). Loading a TOML file is unaffected; code that builds them with a struct literal must set the new fields, or
-use `..HelperConfig::default()`.
+**Config structs.** `HelperConfig::rename_enum` and `RenameEnumConfig` are replaced by the `rustified_enum`,
+`newtype_enum` and `bitfield_enum` fields, of types `RustifiedEnumConfig` and `NewtypeEnumConfig`, and
+`HelperConfig` has a new `anonymous_name`. Loading a TOML file is unaffected; code that builds these structs with a
+struct literal must set the new fields, or use `..HelperConfig::default()`.
+
+**From 0.7**, which was out only briefly: `rename_enum!` with `style: newtype` (or `bitfield`, `rust`) becomes
+`newtype_enum!` (or `bitfield_enum!`, `rustified_enum!`) without `style`, and `[[rename_enum]]` with `style` becomes
+the table of that name. A 0.7 newtype without `names: true` needs `names: false` to keep its output.
 
 ## Features
 
