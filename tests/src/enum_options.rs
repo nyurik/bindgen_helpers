@@ -1,7 +1,7 @@
 use bindgen_helpers::{
     bitfield_enum, newtype_enum, rustified_enum, BindingsBuilder, Builder,
     EnumOptions, EnumStyle, HelperConfig, HelperConfigError, IdentRenamer,
-    Renamer,
+    Regex, Renamer,
 };
 use insta::assert_snapshot;
 
@@ -594,4 +594,64 @@ fn a_second_rule_for_one_enum_panics() {
     let mut helpers = builder(STATUS_H);
     newtype_enum!(helpers, "status_e" => "Status");
     rustified_enum!(helpers, "status_e" => "Other");
+}
+
+#[test]
+fn values_of_an_anonymous_enum_are_renamed() {
+    let mut helpers = builder("enum { FOO_FIRST = 1, FOO_SECOND = 2 };");
+    // `None`: the rule for enums without a name
+    helpers.rename_enum_val(
+        None,
+        IdentRenamer {
+            remove: Some(vec![Regex::new("^FOO_").unwrap()]),
+            ..IdentRenamer::default()
+        },
+    );
+
+    assert_snapshot!(helpers.into_string().unwrap(), @"
+    pub const FIRST: _bindgen_ty_1 = 1;
+    pub const SECOND: _bindgen_ty_1 = 2;
+    pub type _bindgen_ty_1 = ::std::os::raw::c_uint;
+    ");
+}
+
+#[test]
+fn config_renames_values_of_an_anonymous_enum() {
+    let config: HelperConfig =
+        toml::from_str("[[rename_enum_value]]\nremove = [\"^FOO_\"]\n")
+            .unwrap();
+    let helpers = BindingsBuilder::with_config(
+        Builder::default()
+            .header_contents(
+                "test.h",
+                "enum { FOO_FIRST = 1, FOO_SECOND = 2 };",
+            )
+            .disable_header_comment(),
+        &config,
+    )
+    .unwrap();
+
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub const First: _bindgen_ty_1 = 1;"), "{out}");
+}
+
+#[test]
+fn names_of_negative_values() {
+    let mut helpers = builder(
+        "typedef enum { ERR_FAIL = -1, ERR_OK = 0, ERR_BUSY = 2 } err_e;",
+    );
+    newtype_enum!(helpers, "err_e" => "Err", remove: "^ERR_");
+
+    let out = helpers.into_string().unwrap();
+    assert!(
+        out.contains("pub struct Err(pub ::std::os::raw::c_int);"),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "pub const ALL: &'static [Self] = &[Self(-1), Self(0), Self(2)];"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("            -1 => Some(\"FAIL\"),\n"), "{out}");
 }

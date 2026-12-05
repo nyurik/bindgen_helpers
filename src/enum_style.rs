@@ -193,22 +193,24 @@ pub(crate) fn strip_derived_debug(
     else {
         return false;
     };
-    // The struct's own derive: only attributes (`#[repr(transparent)]`) between it and the struct, not another item.
-    let Some(derive) = bindings[..at].rfind("#[derive(").filter(|&d| {
-        let after = &bindings[d..at];
-        after.find(")]").is_some_and(|end| {
-            after[end + 2..].lines().all(|line| {
-                line.trim().is_empty() || line.trim_start().starts_with("#[")
-            })
+    // The struct's own derive, `#[derive(..)]`: only attributes (`#[repr(transparent)]`) between its `)]` and the
+    // struct, not another item.
+    let Some((derive, list_end)) =
+        bindings[..at].rfind("#[derive(").and_then(|d| {
+            let list_end = d + bindings[d..at].find(")]")?;
+            bindings[list_end + 2..at]
+                .lines()
+                .all(|line| {
+                    line.trim().is_empty()
+                        || line.trim_start().starts_with("#[")
+                })
+                .then_some((d, list_end))
         })
-    }) else {
+    else {
         return true;
     };
     let list_start = derive + "#[derive(".len();
-    let Some(list_len) = bindings[list_start..at].find(")]") else {
-        return true;
-    };
-    let kept: Vec<&str> = bindings[list_start..list_start + list_len]
+    let kept: Vec<&str> = bindings[list_start..list_end]
         .split(',')
         .map(str::trim)
         .filter(|d| !d.is_empty() && *d != "Debug")
@@ -218,7 +220,7 @@ pub(crate) fn strip_derived_debug(
     } else {
         format!("#[derive({})]", kept.join(", "))
     };
-    let mut end = list_start + list_len + 2;
+    let mut end = list_end + 2;
     if kept.is_empty() && bindings[end..].starts_with('\n') {
         end += 1;
     }

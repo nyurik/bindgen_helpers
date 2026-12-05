@@ -308,3 +308,33 @@ fn cli_keeps_existing_output_when_helper_config_is_invalid() {
         );
     }
 }
+
+/// A `names` enum named after its typedef, not the enum: bindgen reports `typedef enum status {..} status_t` as
+/// `status`, so the rule matches nothing and the CLI says so on stderr, even without `debug`.
+#[test]
+fn cli_warns_when_a_names_enum_matches_no_enum() {
+    let header = TempFile::new(
+        "names_typedef.h",
+        "typedef enum status { STATUS_OK } status_t;\n",
+    );
+    let config = TempFile::new(
+        "names_typedef.toml",
+        "[[newtype_enum]]\nc = \"status_t\"\nrust = \"Status\"\n",
+    );
+
+    let output = bindgen_helper()
+        .arg(header.path())
+        .arg("--helper-config")
+        .arg(config.path())
+        .output()
+        .expect("failed to run bindgen-helper");
+
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        stderr(&output).contains(
+            "warning: enum `status_t` has `names`, but bindgen reported no enum of that name"
+        ),
+        "{}",
+        stderr(&output)
+    );
+}
