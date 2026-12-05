@@ -111,7 +111,8 @@ pub struct NewtypeEnumConfig {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenameEnumValueConfig {
-    /// Regex matching the C enum name. Use `null` for unnamed enum callbacks.
+    /// Regex matching the C enum name. Leave it out to rename the values of anonymous enums, such as
+    /// `enum { FOO_A, FOO_B };`.
     pub enum_match: Option<String>,
     /// Identifier renaming rules for enum variants.
     #[serde(flatten)]
@@ -695,6 +696,47 @@ remove = ["^ERR_"]
         assert!(matches!(
             parse_case("upper-kebab").unwrap(),
             Case::UpperKebab
+        ));
+    }
+
+    /// Every case name a config file accepts, by what it does to a value.
+    #[test]
+    fn parses_every_documented_case_name() {
+        use convert_case::Casing as _;
+
+        for (names, expected) in [
+            (&["snake"][..], "my_value"),
+            (&["constant", "upper_snake", "screaming-snake"], "MY_VALUE"),
+            (&["ada"], "My_Value"),
+            (&["kebab"], "my-value"),
+            (&["cobol", "upper-kebab"], "MY-VALUE"),
+            (&["train"], "My-Value"),
+            (&["flat"], "myvalue"),
+            (&["upper_flat"], "MYVALUE"),
+            (&["pascal", "UpperCamel"], "MyValue"),
+            (&["camel"], "myValue"),
+            (&["lower"], "my value"),
+            (&["upper"], "MY VALUE"),
+            (&["title"], "My Value"),
+            (&["sentence"], "My value"),
+        ] {
+            for name in names {
+                let case = parse_case(name).unwrap();
+                assert_eq!("my_value".to_case(case), expected, "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn parses_every_sort_name() {
+        assert!(matches!(parse_sort("name").unwrap(), DefineEnumSort::Name));
+        assert!(matches!(
+            parse_sort("Value").unwrap(),
+            DefineEnumSort::Value
+        ));
+        assert!(matches!(
+            parse_sort("value-desc").unwrap(),
+            DefineEnumSort::ValueDesc
         ));
     }
 

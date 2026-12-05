@@ -303,8 +303,9 @@ impl Renamer {
 
     /// Rename enum values.
     ///
-    /// `enum_c_name` should be set like this `Same("(enum )?some_name")`
-    /// due to [this issue](https://github.com/rust-lang/rust-bindgen/issues/3113#issuecomment-2844178132)
+    /// `enum_c_name` should be set like this `Some("^(enum )?some_name$")`
+    /// due to [this issue](https://github.com/rust-lang/rust-bindgen/issues/3113#issuecomment-2844178132).
+    /// `None` renames the values of anonymous enums, such as `enum { FOO_A, FOO_B };`.
     ///
     /// # Panics
     /// Will panic if the `enum_c_name` is not a valid regex.
@@ -395,7 +396,7 @@ impl Renamer {
         {
             let Some(enum_values) = values.get(c_name) else {
                 self.warn(format_args!(
-                    "rename_enum `{c_name}` has `names`, but bindgen reported no enum of that name: for \
+                    "enum `{c_name}` has `names`, but bindgen reported no enum of that name: for \
                      `typedef enum foo {{..}} foo_t`, the enum is `foo`"
                 ));
                 continue;
@@ -462,6 +463,12 @@ impl Renamer {
     }
 }
 
+/// Whether bindgen's name for an enum is clang's spelling of an anonymous one: `enum (unnamed at foo.h:1:1)`, or
+/// `(anonymous at ..)` in older clang.
+fn is_anonymous(enum_name: &str) -> bool {
+    enum_name.contains("(unnamed at ") || enum_name.contains("(anonymous at ")
+}
+
 impl Default for Renamer {
     /// [`Renamer::new`] without debug output.
     fn default() -> Self {
@@ -484,10 +491,13 @@ impl ParseCallbacks for Renamer {
         variant: EnumVariantValue,
     ) -> Option<String> {
         let key = enum_key(enum_name);
+        // bindgen reports an anonymous enum by clang's spelling, e.g. `enum (unnamed at foo.h:1:1)`: it is the enum
+        // that a `None` rule renames.
+        let named = enum_name.filter(|name| !is_anonymous(name));
         let renamed = self
             .enum_renames
             .iter()
-            .filter_map(|(re, rn)| match (enum_name, re) {
+            .filter_map(|(re, rn)| match (named, re) {
                 (Some(enum_name), Some(re)) if re.is_match(enum_name) => {
                     Some(rn)
                 }
