@@ -186,7 +186,8 @@ and `[[bitfield_enum]]`.
   valid. Use it for status codes, event ids and anything else a C library returns.
 * `bitfield_enum!`: a newtype with the bit operators, for flags.
 
-Only the enums these macros rename get a style. Other enums keep the builder's default (bindgen's constants, unless
+Each C enum takes one rule: a second one for the same enum panics, or, in a config file, fails with
+`DuplicateEnum`. Only the enums these macros rename get a style. Other enums keep the builder's default (bindgen's constants, unless
 you call bindgen's `rustified_enum`, `newtype_enum`, etc. yourself), also when `rename_item` or `rename_many`
 renames them.
 

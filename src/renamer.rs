@@ -329,7 +329,8 @@ impl Renamer {
     /// [`rustified_enum!`], [`newtype_enum!`] and [`bitfield_enum!`] macros call this.
     ///
     /// # Panics
-    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`] enum.
+    /// If [`EnumOptions::names`] is set for an [`EnumStyle::Rust`] enum, or if the enum is already renamed: two rules
+    /// for one enum would give it its type name from one and its values or style from the other.
     ///
     /// [`rustified_enum!`]: crate::rustified_enum
     /// [`newtype_enum!`]: crate::newtype_enum
@@ -343,6 +344,11 @@ impl Renamer {
     ) {
         let (c_name, rust_name) = (c_name.as_ref(), rust_name.as_ref());
         options.validate(c_name);
+        let key = enum_key(Some(c_name));
+        assert!(
+            !self.enums.iter().any(|(c, _, _)| enum_key(Some(c)) == key),
+            "enum `{c_name}` is renamed twice: give each C enum one rule"
+        );
         self.rename_item(c_name, rust_name);
         // See https://github.com/rust-lang/rust-bindgen/issues/3113#issuecomment-2844178132
         self.rename_enum_val(

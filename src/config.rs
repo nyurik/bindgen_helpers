@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::Deserialize;
@@ -202,6 +202,10 @@ pub enum HelperConfigError {
     /// The config named an unsupported define enum sort.
     #[error("unknown define enum sort `{0}`")]
     UnknownSort(String),
+    /// Two enum rules (`[[rustified_enum]]`, `[[newtype_enum]]`, `[[bitfield_enum]]` or `[[rename_enum]]`) name the
+    /// same C enum, which would get its type name from one and its values or style from the other.
+    #[error("enum `{0}` is renamed twice: give each C enum one rule")]
+    DuplicateEnum(String),
 }
 
 impl HelperConfig {
@@ -240,6 +244,7 @@ impl HelperConfig {
         &self,
         helpers: &mut BindingsBuilder,
     ) -> Result<(), HelperConfigError> {
+        self.check_enums_are_unique()?;
         if let Some(template) = &self.anonymous_name {
             helpers.set_anonymous_name(
                 Some(template.as_str()).filter(|t| !t.is_empty()),
@@ -309,6 +314,29 @@ impl HelperConfig {
             helpers.define_enum(define_enum);
         }
 
+        Ok(())
+    }
+
+    /// No two enum rules may name the same C enum (`enum foo` and `foo` are the same).
+    fn check_enums_are_unique(&self) -> Result<(), HelperConfigError> {
+        #[allow(deprecated)]
+        let names = self
+            .rustified_enum
+            .iter()
+            .chain(&self.rename_enum)
+            .map(|r| r.c.as_str())
+            .chain(
+                self.newtype_enum
+                    .iter()
+                    .chain(&self.bitfield_enum)
+                    .map(|r| r.c.as_str()),
+            );
+        let mut seen = HashSet::new();
+        for name in names {
+            if !seen.insert(name.strip_prefix("enum ").unwrap_or(name)) {
+                return Err(HelperConfigError::DuplicateEnum(name.to_owned()));
+            }
+        }
         Ok(())
     }
 

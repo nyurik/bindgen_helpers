@@ -568,3 +568,30 @@ fn a_renamer_reused_on_another_header_lists_only_its_values() {
         "{other}"
     );
 }
+
+#[test]
+fn config_rejects_two_rules_for_one_enum() {
+    for second in [
+        "newtype_enum",
+        "bitfield_enum",
+        "rustified_enum",
+        "rename_enum",
+    ] {
+        let error = config(&format!(
+            "[[newtype_enum]]\nc = \"status_e\"\nrust = \"Status\"\n\n[[{second}]]\nc = \"status_e\"\nrust = \"Other\"\n"
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(&error, HelperConfigError::DuplicateEnum(c) if c == "status_e"),
+            "{second}: {error}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "enum `status_e` is renamed twice")]
+fn a_second_rule_for_one_enum_panics() {
+    let mut helpers = builder(STATUS_H);
+    newtype_enum!(helpers, "status_e" => "Status");
+    rustified_enum!(helpers, "status_e" => "Other");
+}
