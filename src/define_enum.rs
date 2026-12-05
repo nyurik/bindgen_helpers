@@ -257,7 +257,12 @@ mod tests {
         let rendered = define_enum.render();
 
         assert_eq!(define_enum.render(), rendered);
-        assert!(rendered.contains("    /// `ERR_FOO`\n    ErrFoo = 1,\n"));
+        assert!(rendered.contains(
+            "\
+/// `ERR_FOO`
+    ErrFoo = 1,
+"
+        ));
     }
 
     #[test]

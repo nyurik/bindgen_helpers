@@ -67,9 +67,11 @@ fn cli_generates_plain_bindgen_enum_output_without_config() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert_eq!(
         stdout(&output),
-        "pub const plain_enum_PLAIN_A: plain_enum = 0;\n\
-         pub const plain_enum_PLAIN_B: plain_enum = 1;\n\
-         pub type plain_enum = ::std::os::raw::c_uint;\n"
+        "\
+pub const plain_enum_PLAIN_A: plain_enum = 0;
+pub const plain_enum_PLAIN_B: plain_enum = 1;
+pub type plain_enum = ::std::os::raw::c_uint;
+"
     );
 }
 
@@ -128,8 +130,14 @@ fn cli_define_enum_does_not_need_allowlisted_constants() {
 #[test]
 fn cli_writes_debug_output_to_stderr() {
     let header = TempFile::new("debug.h", HELPER_HEADER);
-    let config =
-        TempFile::new("debug.toml", &format!("debug = true\n{HELPER_CONFIG}"));
+    let config = TempFile::new(
+        "debug.toml",
+        &format!(
+            "\
+debug = true
+{HELPER_CONFIG}"
+        ),
+    );
 
     let output = bindgen_helper()
         .arg(header.path())
@@ -281,7 +289,11 @@ fn cli_keeps_existing_output_when_helper_config_is_invalid() {
     let header = TempFile::new("keep.h", "#define ERR_FOO 1\n");
     let bad_regex = TempFile::new(
         "keep_regex.toml",
-        "[[define_enum]]\nname = \"E\"\nmatch = \"[\"\n",
+        "\
+[[define_enum]]
+name = 'E'
+match = '['
+",
     );
     let bad_toml = TempFile::new("keep_toml.toml", "not = [valid");
     let missing =
@@ -319,7 +331,11 @@ fn cli_warns_when_a_names_enum_matches_no_enum() {
     );
     let config = TempFile::new(
         "names_typedef.toml",
-        "[[newtype_enum]]\nc = \"status_t\"\nrust = \"Status\"\n",
+        "\
+[[newtype_enum]]
+c = 'status_t'
+rust = 'Status'
+",
     );
 
     let output = bindgen_helper()

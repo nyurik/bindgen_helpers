@@ -328,7 +328,12 @@ derive = ["Default"]
 #[test]
 fn config_has_no_names_on_a_rust_enum() {
     let error = toml::from_str::<HelperConfig>(
-        "[[rustified_enum]]\nc = \"status_e\"\nrust = \"Status\"\nnames = true\n",
+        "\
+[[rustified_enum]]
+c = 'status_e'
+rust = 'Status'
+names = true
+",
     )
     .unwrap_err();
     assert!(
@@ -340,17 +345,34 @@ fn config_has_no_names_on_a_rust_enum() {
 #[test]
 fn config_accepts_the_0_6_rename_enum_table_as_a_rust_enum() {
     let helpers = config(
-        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nremove = [\"^STATUS_\"]\n",
+        "\
+[[rename_enum]]
+c = 'status_e'
+rust = 'Status'
+remove = ['^STATUS_']
+",
     )
     .unwrap();
     let out = helpers.into_string().unwrap();
-    assert!(out.contains("pub enum Status {\n    Ok = 0,"), "{out}");
+    assert!(
+        out.contains(
+            "\
+pub enum Status {
+    Ok = 0,"
+        ),
+        "{out}"
+    );
 }
 
 #[test]
 fn config_rejects_the_0_7_style_key() {
     let error = toml::from_str::<HelperConfig>(
-        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nstyle = \"newtype\"\n",
+        "\
+[[rename_enum]]
+c = 'status_e'
+rust = 'Status'
+style = 'newtype'
+",
     )
     .unwrap_err();
     assert!(
@@ -414,7 +436,15 @@ names = true
 
 #[test]
 fn config_can_turn_anonymous_names_off() {
-    let helpers = config("anonymous_name = \"\"\n[[rename_item]]\nc = \"request_t\"\nrust = \"Request\"\n").unwrap();
+    let helpers = config(
+        "\
+anonymous_name = ''
+[[rename_item]]
+c = 'request_t'
+rust = 'Request'
+",
+    )
+    .unwrap();
     assert!(helpers
         .into_string()
         .unwrap()
@@ -429,12 +459,18 @@ fn structs_containing_a_names_enum_keep_their_debug() {
 
     let out = helpers.into_string().unwrap();
     assert!(
-        out.contains("#[derive(Debug, Copy, Clone)]\npub struct holder {"),
+        out.contains(
+            "\
+#[derive(Debug, Copy, Clone)]
+pub struct holder {"
+        ),
         "{out}"
     );
     assert!(
         out.contains(
-            "#[derive(Copy, Clone, Hash, PartialEq, Eq)]\npub struct Status("
+            "\
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct Status("
         ),
         "{out}"
     );
@@ -530,8 +566,11 @@ fn default_and_new_renamers_name_anonymous_types_alike() {
 #[test]
 fn a_style_applies_to_its_own_enum_only() {
     // bindgen anchors its enum patterns (`^(..)$`): `status` does not reach `status_flags`.
-    let mut helpers =
-        builder("enum status { S_OK };\nenum status_flags { F_A = 1 };");
+    let mut helpers = builder(
+        "\
+enum status { S_OK };
+enum status_flags { F_A = 1 };",
+    );
     newtype_enum!(helpers, "status" => "Status", names: false, remove: "^S_");
 
     let out = helpers.into_string().unwrap();
@@ -578,7 +617,15 @@ fn config_rejects_two_rules_for_one_enum() {
         "rename_enum",
     ] {
         let error = config(&format!(
-            "[[newtype_enum]]\nc = \"status_e\"\nrust = \"Status\"\n\n[[{second}]]\nc = \"status_e\"\nrust = \"Other\"\n"
+            "\
+[[newtype_enum]]
+c = 'status_e'
+rust = 'Status'
+
+[[{second}]]
+c = 'status_e'
+rust = 'Other'
+"
         ))
         .unwrap_err();
         assert!(
@@ -617,9 +664,13 @@ fn values_of_an_anonymous_enum_are_renamed() {
 
 #[test]
 fn config_renames_values_of_an_anonymous_enum() {
-    let config: HelperConfig =
-        toml::from_str("[[rename_enum_value]]\nremove = [\"^FOO_\"]\n")
-            .unwrap();
+    let config: HelperConfig = toml::from_str(
+        "\
+[[rename_enum_value]]
+remove = ['^FOO_']
+",
+    )
+    .unwrap();
     let helpers = BindingsBuilder::with_config(
         Builder::default()
             .header_contents(

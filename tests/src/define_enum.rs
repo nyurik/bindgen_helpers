@@ -186,5 +186,12 @@ fn test_define_enum_without_derives() {
     define_enum!(cb, ErrorCode, r"^ERR_", derive: [], remove: "^ERR_");
 
     let out = test_with_define_enums(&cb, "#define ERR_FOO 1\n");
-    assert!(out.contains("#[repr(u32)]\npub enum ErrorCode {"), "{out}");
+    assert!(
+        out.contains(
+            "\
+#[repr(u32)]
+pub enum ErrorCode {"
+        ),
+        "{out}"
+    );
 }

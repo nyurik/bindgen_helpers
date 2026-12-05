@@ -240,34 +240,63 @@ mod tests {
 
     #[test]
     fn strips_only_the_debug_of_the_named_struct() {
-        let mut out = "#[derive(Debug, Copy, Clone)]\npub struct Holder {\n    pub s: St,\n}\n\
-                       #[repr(transparent)]\n#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]\n\
-                       pub struct St(pub ::std::os::raw::c_uint);\n"
-            .to_owned();
+        let mut out = "\
+#[derive(Debug, Copy, Clone)]
+pub struct Holder {
+    pub s: St,
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct St(pub ::std::os::raw::c_uint);
+"
+        .to_owned();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(
             out,
-            "#[derive(Debug, Copy, Clone)]\npub struct Holder {\n    pub s: St,\n}\n\
-             #[repr(transparent)]\n#[derive(Copy, Clone, Hash, PartialEq, Eq)]\n\
-             pub struct St(pub ::std::os::raw::c_uint);\n"
+            "\
+#[derive(Debug, Copy, Clone)]
+pub struct Holder {
+    pub s: St,
+}
+#[repr(transparent)]
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct St(pub ::std::os::raw::c_uint);
+"
         );
     }
 
     #[test]
     fn strips_debug_from_a_multi_line_derive() {
-        let mut out = "#[repr(transparent)]\n#[derive(\n    Debug,\n    Copy,\n    strum::Display,\n)]\n\
-                       pub struct St(pub u32);\n"
-            .to_owned();
+        let mut out = "\
+#[repr(transparent)]
+#[derive(
+    Debug,
+    Copy,
+    strum::Display,
+)]
+pub struct St(pub u32);
+"
+        .to_owned();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(
             out,
-            "#[repr(transparent)]\n#[derive(Copy, strum::Display)]\npub struct St(pub u32);\n"
+            "\
+#[repr(transparent)]
+#[derive(Copy, strum::Display)]
+pub struct St(pub u32);
+"
         );
     }
 
     #[test]
     fn strip_needs_the_struct_and_leaves_other_derives_alone() {
-        let mut out = "#[derive(Debug)]\npub struct Other;\n#[repr(transparent)]\npub struct St(pub u32);\n".to_owned();
+        let mut out = "\
+#[derive(Debug)]
+pub struct Other;
+#[repr(transparent)]
+pub struct St(pub u32);
+"
+        .to_owned();
         let before = out.clone();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(out, before);
@@ -289,7 +318,12 @@ mod tests {
         assert!(out.contains(
             "pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(-1)];"
         ));
-        assert!(out.contains("            0 => Some(\"Ok\"),\n            -1 => Some(\"Bad\"),\n"));
+        assert!(out.contains(
+            "\
+0 => Some(\"Ok\"),
+            -1 => Some(\"Bad\"),
+"
+        ));
         assert!(!out.contains("Some(\"Success\")"));
     }
 }
