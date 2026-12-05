@@ -113,6 +113,12 @@ impl BindingsBuilder {
             .rename_enum(c_name, rust_name, val_renamer, options);
     }
 
+    /// Print a warning about the rules, where debug output would go.
+    #[cfg(feature = "config")]
+    pub(crate) fn warn(&self, what: std::fmt::Arguments<'_>) {
+        self.renamer.warn(what);
+    }
+
     /// How to name nested anonymous types of renamed parents. See [`Renamer::set_anonymous_name`].
     pub fn set_anonymous_name(&mut self, template: Option<&str>) {
         self.renamer.set_anonymous_name(template);

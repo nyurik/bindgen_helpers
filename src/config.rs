@@ -27,6 +27,15 @@ pub struct HelperConfig {
     /// C enums generated as Rust `enum`s, see [`rustified_enum!`](crate::rustified_enum).
     #[serde(default)]
     pub rustified_enum: Vec<RustifiedEnumConfig>,
+    /// The 0.6 name of [`rustified_enum`](Self::rustified_enum), which it is applied as. Loading a config that
+    /// uses it prints a deprecation warning: use `[[rustified_enum]]` for a Rust enum, or `[[newtype_enum]]` if
+    /// the values come back from C.
+    #[serde(default)]
+    #[deprecated(
+        since = "0.8.0",
+        note = "use `rustified_enum` for a Rust enum, or `newtype_enum` if the values come back from C"
+    )]
+    pub rename_enum: Vec<RustifiedEnumConfig>,
     /// C enums generated as newtypes, see [`newtype_enum!`](crate::newtype_enum).
     #[serde(default)]
     pub newtype_enum: Vec<NewtypeEnumConfig>,
@@ -308,7 +317,16 @@ impl HelperConfig {
         &self,
         helpers: &mut BindingsBuilder,
     ) -> Result<(), HelperConfigError> {
-        for rename in &self.rustified_enum {
+        #[allow(deprecated)]
+        if !self.rename_enum.is_empty() {
+            helpers.warn(format_args!(
+                "`[[rename_enum]]` is deprecated: use `[[rustified_enum]]` for a Rust enum, or `[[newtype_enum]]` \
+                 if the values come back from C"
+            ));
+        }
+        #[allow(deprecated)]
+        let rustified = self.rustified_enum.iter().chain(&self.rename_enum);
+        for rename in rustified {
             helpers.rename_enum(
                 &rename.c,
                 &rename.rust,

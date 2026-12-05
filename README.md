@@ -266,11 +266,12 @@ file), or keep bindgen's names with `None` (`anonymous_name = ""`). An exact `re
 
 ### Upgrading from 0.6
 
-**`rename_enum!` is now three macros, one per style.** 0.6's `rename_enum!` always generated a Rust `enum`. 0.8
-removes it, along with the `[[rename_enum]]` config table, so an old build script or config fails loudly instead of
-quietly changing what it generates. Pick the macro by where the enum's values come from:
+**`rename_enum!` is now three macros, one per style.** 0.6's `rename_enum!` always generated a Rust `enum`, and
+its name did not say so. It still works, with the same output, but it is deprecated: the compiler warns at each use,
+and a config file with `[[rename_enum]]` prints a warning when loaded. Replace it with the macro for where the enum's
+values come from:
 
-| 0.6 | 0.8 | Use it for |
+| 0.6 (deprecated) | 0.8 | Use it for |
 |---|---|---|
 | `rename_enum!(h, "c" => "R", ..)` | `rustified_enum!(h, "c" => "R", ..)`: the same output | values only ever passed to C |
 | | `newtype_enum!(h, "c" => "R", ..)` | values that come back from C, such as status codes |
@@ -334,14 +335,15 @@ value-renaming regex as is, so a name with regex characters, such as `.`, also r
 **The enum macros call a `rename_enum` method** on their target, where 0.6's `rename_enum!` called `rename_item`
 and `rename_enum_val`. `Renamer` and `BindingsBuilder` have it; a type of your own passed to a macro needs one too.
 
-**Config structs.** `HelperConfig::rename_enum` and `RenameEnumConfig` are replaced by the `rustified_enum`,
-`newtype_enum` and `bitfield_enum` fields, of types `RustifiedEnumConfig` and `NewtypeEnumConfig`, and
-`HelperConfig` has a new `anonymous_name`. Loading a TOML file is unaffected; code that builds these structs with a
+**Config structs.** `RenameEnumConfig` is replaced by `RustifiedEnumConfig` and `NewtypeEnumConfig`, the types of
+the new `rustified_enum`, `newtype_enum` and `bitfield_enum` fields. `HelperConfig::rename_enum` is now a deprecated
+`Vec<RustifiedEnumConfig>`, and `HelperConfig` has a new `anonymous_name`. Loading a TOML file is unaffected; code that builds these structs with a
 struct literal must set the new fields, or use `..HelperConfig::default()`.
 
-**From 0.7**, which was out only briefly: `rename_enum!` with `style: newtype` (or `bitfield`, `rust`) becomes
-`newtype_enum!` (or `bitfield_enum!`, `rustified_enum!`) without `style`, and `[[rename_enum]]` with `style` becomes
-the table of that name. A 0.7 newtype without `names: true` needs `names: false` to keep its output.
+**From 0.7**, which was out only briefly: `style` is gone, so a `rename_enum!` or `[[rename_enum]]` with a `style`
+fails to compile or load. `style: newtype` (or `bitfield`, `rust`) becomes `newtype_enum!` (or `bitfield_enum!`,
+`rustified_enum!`), and `[[rename_enum]]` with `style` becomes the table of that name. A 0.7 newtype without
+`names: true` needs `names: false` to keep its output.
 
 ## Features
 

@@ -59,6 +59,22 @@ macro_rules! rustified_enum {
     };
 }
 
+/// The 0.6 name of [`rustified_enum!`], with the same options: it generates a Rust `enum`.
+///
+/// Deprecated because the name does not say so: for an enum whose values come back from C, a Rust `enum` is
+/// undefined behavior when C returns a value the header does not list. Use [`rustified_enum!`] for values only
+/// ever passed to C, [`newtype_enum!`] for values that come back from C, and [`bitfield_enum!`] for flags.
+#[deprecated(
+    since = "0.8.0",
+    note = "use `rustified_enum!` for a Rust enum, or `newtype_enum!` if the values come back from C"
+)]
+#[macro_export]
+macro_rules! rename_enum {
+    ($($args:tt)*) => {
+        $crate::rustified_enum!($($args)*)
+    };
+}
+
 /// Rename a C enum and its values, and generate it as a newtype: a `#[repr(transparent)]` struct over the C
 /// integer, with an associated constant per value (bindgen's `newtype_enum`). Every value is valid, also one the
 /// header does not list, so it is the right choice for values that come back from C: status codes, event ids.

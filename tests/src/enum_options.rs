@@ -338,15 +338,43 @@ fn config_has_no_names_on_a_rust_enum() {
 }
 
 #[test]
-fn config_rejects_the_0_7_rename_enum_table() {
+fn config_accepts_the_0_6_rename_enum_table_as_a_rust_enum() {
+    let helpers = config(
+        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nremove = [\"^STATUS_\"]\n",
+    )
+    .unwrap();
+    let out = helpers.into_string().unwrap();
+    assert!(out.contains("pub enum Status {\n    Ok = 0,"), "{out}");
+}
+
+#[test]
+fn config_rejects_the_0_7_style_key() {
     let error = toml::from_str::<HelperConfig>(
-        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\n",
+        "[[rename_enum]]\nc = \"status_e\"\nrust = \"Status\"\nstyle = \"newtype\"\n",
     )
     .unwrap_err();
     assert!(
-        error.to_string().contains("unknown field `rename_enum`"),
+        error.to_string().contains("unknown field `style`"),
         "{error}"
     );
+}
+
+#[test]
+#[allow(deprecated)]
+fn the_0_6_rename_enum_macro_is_rustified_enum() {
+    let generate = |rename: fn(&mut BindingsBuilder)| {
+        let mut helpers = builder(STATUS_H);
+        rename(&mut helpers);
+        helpers.into_string().unwrap()
+    };
+    let old = generate(|h| {
+        bindgen_helpers::rename_enum!(h, "status_e" => "Status", remove: "^STATUS_", "OK" => "Fine");
+    });
+    let new = generate(|h| {
+        rustified_enum!(h, "status_e" => "Status", remove: "^STATUS_", "OK" => "Fine");
+    });
+    assert_eq!(old, new);
+    assert!(old.contains("pub enum Status {"), "{old}");
 }
 
 #[test]

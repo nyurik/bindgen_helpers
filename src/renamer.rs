@@ -235,7 +235,7 @@ impl Renamer {
     }
 
     /// A problem in the rules: always reported, where debug output would go.
-    fn warn(&self, what: std::fmt::Arguments<'_>) {
+    pub(crate) fn warn(&self, what: std::fmt::Arguments<'_>) {
         match self.debug_output {
             DebugOutput::CargoWarning => println!("cargo::warning={what}"),
             DebugOutput::Stderr => eprintln!("warning: {what}"),
