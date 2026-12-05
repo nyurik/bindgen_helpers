@@ -2,6 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use insta::assert_snapshot;
+
 /// A temp file that is removed on drop, so failing assertions do not leak it.
 struct TempFile(PathBuf);
 
@@ -47,7 +49,7 @@ fn cli_generates_plain_bindgen_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_eq!(stdout(&output), "pub const FOO_VALUE: u32 = 1;\n");
+    assert_snapshot!(stdout(&output), @"pub const FOO_VALUE: u32 = 1;");
     assert!(stderr(&output).contains("warning: no --helper-config provided"));
 }
 
@@ -65,12 +67,11 @@ fn cli_generates_plain_bindgen_enum_output_without_config() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_eq!(
-        stdout(&output),
-        "pub const plain_enum_PLAIN_A: plain_enum = 0;\n\
-         pub const plain_enum_PLAIN_B: plain_enum = 1;\n\
-         pub type plain_enum = ::std::os::raw::c_uint;\n"
-    );
+    assert_snapshot!(stdout(&output), @"
+    pub const plain_enum_PLAIN_A: plain_enum = 0;
+    pub const plain_enum_PLAIN_B: plain_enum = 1;
+    pub type plain_enum = ::std::os::raw::c_uint;
+    ");
 }
 
 const HELPER_HEADER: &str = r"
@@ -95,15 +96,6 @@ match = "^ERR_"
 remove = ["^ERR_"]
 "#;
 
-fn assert_helper_output(stdout: &str) {
-    assert!(stdout.contains("pub enum MyEnum"));
-    assert!(stdout.contains("Yes = 0"));
-    assert!(stdout.contains("No = 1"));
-    assert!(stdout.contains("pub enum ErrorCode"));
-    assert!(stdout.contains("Foo = 1,"));
-    assert!(stdout.contains("Bar = 2,"));
-}
-
 #[test]
 fn cli_define_enum_does_not_need_allowlisted_constants() {
     let header = TempFile::new("allowlist.h", HELPER_HEADER);
@@ -122,14 +114,36 @@ fn cli_define_enum_does_not_need_allowlisted_constants() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("pub const ERR_FOO"), "{stdout}");
-    assert_helper_output(&stdout);
+    assert_snapshot!(stdout, @"
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
 }
 
 #[test]
 fn cli_writes_debug_output_to_stderr() {
     let header = TempFile::new("debug.h", HELPER_HEADER);
-    let config =
-        TempFile::new("debug.toml", &format!("debug = true\n{HELPER_CONFIG}"));
+    let config = TempFile::new(
+        "debug.toml",
+        &format!(
+            "\
+debug = true
+{HELPER_CONFIG}"
+        ),
+    );
 
     let output = bindgen_helper()
         .arg(header.path())
@@ -142,7 +156,25 @@ fn cli_writes_debug_output_to_stderr() {
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     let stdout = stdout(&output);
     assert!(!stdout.contains("warning"), "{stdout}");
-    assert_helper_output(&stdout);
+    assert_snapshot!(stdout, @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
     assert!(
         stderr(&output).contains("warning: unrecognized item ERR_FOO"),
         "{}",
@@ -167,7 +199,25 @@ fn cli_applies_helper_config_and_bindgen_flags() {
         .expect("failed to run bindgen-helper");
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
-    assert_helper_output(&stdout(&output));
+    assert_snapshot!(stdout(&output), @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    ");
 }
 
 #[test]
@@ -188,8 +238,27 @@ fn cli_accepts_equals_form_and_output_file() {
 
     assert!(output.status.success(), "stderr: {}", stderr(&output));
     assert_eq!(stdout(&output), "", "output went to stdout despite -o");
-    assert_helper_output(
-        &fs::read_to_string(out.path()).expect("failed to read output file"),
+    assert_snapshot!(
+        fs::read_to_string(out.path()).expect("failed to read output file"),
+        @"
+    pub const ERR_FOO: u32 = 1;
+    pub const ERR_BAR: u32 = 2;
+    #[repr(u32)]
+    #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+    pub enum MyEnum {
+        Yes = 0,
+        No = 1,
+    }
+
+    #[repr(u32)]
+    #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+        /// `ERR_BAR`
+        Bar = 2,
+    }
+    "
     );
 }
 
@@ -281,7 +350,11 @@ fn cli_keeps_existing_output_when_helper_config_is_invalid() {
     let header = TempFile::new("keep.h", "#define ERR_FOO 1\n");
     let bad_regex = TempFile::new(
         "keep_regex.toml",
-        "[[define_enum]]\nname = \"E\"\nmatch = \"[\"\n",
+        "\
+[[define_enum]]
+name = 'E'
+match = '['
+",
     );
     let bad_toml = TempFile::new("keep_toml.toml", "not = [valid");
     let missing =
@@ -307,4 +380,38 @@ fn cli_keeps_existing_output_when_helper_config_is_invalid() {
             config.display()
         );
     }
+}
+
+/// A `names` enum named after its typedef, not the enum: bindgen reports `typedef enum status {..} status_t` as
+/// `status`, so the rule matches nothing and the CLI says so on stderr, even without `debug`.
+#[test]
+fn cli_warns_when_a_names_enum_matches_no_enum() {
+    let header = TempFile::new(
+        "names_typedef.h",
+        "typedef enum status { STATUS_OK } status_t;\n",
+    );
+    let config = TempFile::new(
+        "names_typedef.toml",
+        "\
+[[newtype_enum]]
+c = 'status_t'
+rust = 'Status'
+",
+    );
+
+    let output = bindgen_helper()
+        .arg(header.path())
+        .arg("--helper-config")
+        .arg(config.path())
+        .output()
+        .expect("failed to run bindgen-helper");
+
+    assert!(output.status.success(), "stderr: {}", stderr(&output));
+    assert!(
+        stderr(&output).contains(
+            "warning: enum `status_t` has `names`, but bindgen reported no enum of that name"
+        ),
+        "{}",
+        stderr(&output)
+    );
 }

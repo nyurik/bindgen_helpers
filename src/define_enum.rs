@@ -1,5 +1,5 @@
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::{IdentRenamer, Regex};
 
@@ -125,12 +125,10 @@ impl DefineEnum {
             value,
         };
 
-        match self.values.lock() {
-            Ok(mut values) => values.push(value),
-            Err(poisoned) => {
-                poisoned.into_inner().push(value);
-            }
-        }
+        self.values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(value);
     }
 
     pub(crate) fn record_matching_macro(&self, name: &str, value: i64) {
@@ -147,10 +145,11 @@ impl DefineEnum {
     /// Returns an empty string if no matching constants were collected.
     #[must_use]
     pub fn render(&self) -> String {
-        let mut values = match self.values.lock() {
-            Ok(values) => values.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        };
+        let mut values = self
+            .values
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         if values.is_empty() {
             return String::new();
         }
@@ -258,7 +257,12 @@ mod tests {
         let rendered = define_enum.render();
 
         assert_eq!(define_enum.render(), rendered);
-        assert!(rendered.contains("    /// `ERR_FOO`\n    ErrFoo = 1,\n"));
+        assert!(rendered.contains(
+            "\
+/// `ERR_FOO`
+    ErrFoo = 1,
+"
+        ));
     }
 
     #[test]
@@ -288,6 +292,10 @@ mod tests {
         assert!(!fits_repr(i64::from(u32::MAX) + 1, "u32"));
         assert!(fits_repr(i64::MIN, "i128"));
         assert!(!fits_repr(0, "usize"));
+        assert!(fits_repr(i64::from(i16::MIN), "i16"));
+        assert!(!fits_repr(i64::from(i16::MAX) + 1, "i16"));
+        assert!(fits_repr(i64::from(u16::MAX), "u16"));
+        assert!(!fits_repr(-1, "u16"));
     }
 
     #[test]

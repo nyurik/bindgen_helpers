@@ -27,5 +27,8 @@ bindgen = { version = ">=0.72.0, <0.74", features = ["__cli", "experimental", "p
 bindgen_helpers = { workspace = true, features = ["config"] }
 thiserror.workspace = true
 
+[dev-dependencies]
+insta.workspace = true
+
 [lints]
 workspace = true

@@ -179,3 +179,20 @@ fn test_define_enum_sort_by_value_desc() {
     }
     ");
 }
+
+#[test]
+fn test_define_enum_without_derives() {
+    let mut cb = Renamer::new(true);
+    define_enum!(cb, ErrorCode, r"^ERR_", derive: [], remove: "^ERR_");
+
+    let out = test_with_define_enums(&cb, "#define ERR_FOO 1\n");
+    assert_snapshot!(out, @"
+    pub const ERR_FOO: u32 = 1;
+
+    #[repr(u32)]
+    pub enum ErrorCode {
+        /// `ERR_FOO`
+        Foo = 1,
+    }
+    ");
+}

@@ -193,22 +193,24 @@ pub(crate) fn strip_derived_debug(
     else {
         return false;
     };
-    // The struct's own derive: only attributes (`#[repr(transparent)]`) between it and the struct, not another item.
-    let Some(derive) = bindings[..at].rfind("#[derive(").filter(|&d| {
-        let after = &bindings[d..at];
-        after.find(")]").is_some_and(|end| {
-            after[end + 2..].lines().all(|line| {
-                line.trim().is_empty() || line.trim_start().starts_with("#[")
-            })
+    // The struct's own derive, `#[derive(..)]`: only attributes (`#[repr(transparent)]`) between its `)]` and the
+    // struct, not another item.
+    let Some((derive, list_end)) =
+        bindings[..at].rfind("#[derive(").and_then(|d| {
+            let list_end = d + bindings[d..at].find(")]")?;
+            bindings[list_end + 2..at]
+                .lines()
+                .all(|line| {
+                    line.trim().is_empty()
+                        || line.trim_start().starts_with("#[")
+                })
+                .then_some((d, list_end))
         })
-    }) else {
+    else {
         return true;
     };
     let list_start = derive + "#[derive(".len();
-    let Some(list_len) = bindings[list_start..at].find(")]") else {
-        return true;
-    };
-    let kept: Vec<&str> = bindings[list_start..list_start + list_len]
+    let kept: Vec<&str> = bindings[list_start..list_end]
         .split(',')
         .map(str::trim)
         .filter(|d| !d.is_empty() && *d != "Debug")
@@ -218,7 +220,7 @@ pub(crate) fn strip_derived_debug(
     } else {
         format!("#[derive({})]", kept.join(", "))
     };
-    let mut end = list_start + list_len + 2;
+    let mut end = list_end + 2;
     if kept.is_empty() && bindings[end..].starts_with('\n') {
         end += 1;
     }
@@ -238,34 +240,63 @@ mod tests {
 
     #[test]
     fn strips_only_the_debug_of_the_named_struct() {
-        let mut out = "#[derive(Debug, Copy, Clone)]\npub struct Holder {\n    pub s: St,\n}\n\
-                       #[repr(transparent)]\n#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]\n\
-                       pub struct St(pub ::std::os::raw::c_uint);\n"
-            .to_owned();
+        let mut out = "\
+#[derive(Debug, Copy, Clone)]
+pub struct Holder {
+    pub s: St,
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct St(pub ::std::os::raw::c_uint);
+"
+        .to_owned();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(
             out,
-            "#[derive(Debug, Copy, Clone)]\npub struct Holder {\n    pub s: St,\n}\n\
-             #[repr(transparent)]\n#[derive(Copy, Clone, Hash, PartialEq, Eq)]\n\
-             pub struct St(pub ::std::os::raw::c_uint);\n"
+            "\
+#[derive(Debug, Copy, Clone)]
+pub struct Holder {
+    pub s: St,
+}
+#[repr(transparent)]
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct St(pub ::std::os::raw::c_uint);
+"
         );
     }
 
     #[test]
     fn strips_debug_from_a_multi_line_derive() {
-        let mut out = "#[repr(transparent)]\n#[derive(\n    Debug,\n    Copy,\n    strum::Display,\n)]\n\
-                       pub struct St(pub u32);\n"
-            .to_owned();
+        let mut out = "\
+#[repr(transparent)]
+#[derive(
+    Debug,
+    Copy,
+    strum::Display,
+)]
+pub struct St(pub u32);
+"
+        .to_owned();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(
             out,
-            "#[repr(transparent)]\n#[derive(Copy, strum::Display)]\npub struct St(pub u32);\n"
+            "\
+#[repr(transparent)]
+#[derive(Copy, strum::Display)]
+pub struct St(pub u32);
+"
         );
     }
 
     #[test]
     fn strip_needs_the_struct_and_leaves_other_derives_alone() {
-        let mut out = "#[derive(Debug)]\npub struct Other;\n#[repr(transparent)]\npub struct St(pub u32);\n".to_owned();
+        let mut out = "\
+#[derive(Debug)]
+pub struct Other;
+#[repr(transparent)]
+pub struct St(pub u32);
+"
+        .to_owned();
         let before = out.clone();
         assert!(strip_derived_debug(&mut out, "St"));
         assert_eq!(out, before);
@@ -287,7 +318,12 @@ mod tests {
         assert!(out.contains(
             "pub const ALL: &'static [Self] = &[Self(0), Self(0), Self(-1)];"
         ));
-        assert!(out.contains("            0 => Some(\"Ok\"),\n            -1 => Some(\"Bad\"),\n"));
+        assert!(out.contains(
+            "\
+0 => Some(\"Ok\"),
+            -1 => Some(\"Bad\"),
+"
+        ));
         assert!(!out.contains("Some(\"Success\")"));
     }
 }
